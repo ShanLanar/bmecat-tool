@@ -26,7 +26,10 @@ sys.path.insert(0, ROOT)
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("template", nargs="+")
+    ap.add_argument("template", nargs="*", help="Vorlagen (.xlsx); entfällt mit --api")
+    ap.add_argument("--api", action="store_true", help="Spezifikation direkt aus der Mirakl-API von Conrad holen")
+    ap.add_argument("--per-hierarchy", action="store_true", help="(--api) Attribute je Kategorie einzeln abfragen")
+    ap.add_argument("--limit", type=int, default=0, help="(--api --per-hierarchy) nur die ersten N Kategorien")
     ap.add_argument("--check-db", action="store_true")
     ap.add_argument("--add", action="store_true", help="zur vorhandenen Spezifikation hinzufügen statt ersetzen")
     args = ap.parse_args()
@@ -42,6 +45,15 @@ def main():
     out = os.path.join(_cfg.BASE_DIR, "channels", "conrad_spec.json")
     previous = cs.load_spec(out) if os.path.exists(out) else None
     spec = previous if args.add and previous else None
+    if args.api:
+        from lib.mirakl_api import MiraklClient
+        from lib.conrad_spec_api import build_spec
+        client = MiraklClient(_cfg.CONNECTIONS.get("conrad_mirakl", {}))
+        new = build_spec(client, progress_cb=lambda m, **k: print("  " + m),
+                         per_hierarchy=args.per_hierarchy, limit=args.limit)
+        spec = new if spec is None else cs.merge_specs(spec, new)
+    elif not args.template:
+        sys.exit("Bitte Vorlagen angeben oder --api verwenden.")
     for path in args.template:
         print(f"\n{os.path.basename(path)}:")
         new = cs.read_template(path, progress_cb=lambda m, **k: print("  " + m))

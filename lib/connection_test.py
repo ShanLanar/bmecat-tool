@@ -119,6 +119,31 @@ def _test_ebay(name: str, cfg: dict) -> TestResult:
         return TestResult(name, False, f"{type(e).__name__}: {e}")
 
 
+def _test_mirakl(name: str, cfg: dict) -> TestResult:
+    """Mirakl-Seller-API: Erreichbarkeit (/api/version) und API-Key (Kategorien-Abfrage)."""
+    import time
+    from lib.mirakl_api import MiraklClient, MiraklError
+    if not (cfg.get("host") or "").strip() or not (cfg.get("api_key") or "").strip():
+        return TestResult(name, False, "nicht konfiguriert (URL/API-Key leer) – übersprungen")
+    t0 = time.monotonic()
+    try:
+        c = MiraklClient(cfg, timeout=30, retries=1)
+        st, _h, _b = c.get_raw("/api/version")
+        if st >= 400 and st not in (401, 403, 404):
+            return TestResult(name, False, f"{c.base}: HTTP {st} bei /api/version")
+        st2, _h2, body = c.get_raw("/api/hierarchies")
+        ms = round((time.monotonic() - t0) * 1000)
+        if st2 in (401, 403):
+            return TestResult(name, False, f"{c.base} erreichbar, aber API-Key abgelehnt (HTTP {st2})")
+        if st2 >= 400:
+            return TestResult(name, False, f"{c.base}: HTTP {st2} bei /api/hierarchies")
+        return TestResult(name, True, f"{c.base}: API-Key akzeptiert", ms)
+    except MiraklError as e:
+        return TestResult(name, False, str(e))
+    except Exception as e:
+        return TestResult(name, False, f"{type(e).__name__}: {e}")
+
+
 def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
     """Testet alle Verbindungen aus config.CONNECTIONS sequenziell."""
     from config import CONNECTIONS
@@ -134,6 +159,8 @@ def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
             r = _test_mysql(name, cfg)
         elif protocol == "ebay-api":
             r = _test_ebay(name, cfg)
+        elif protocol == "mirakl-api":
+            r = _test_mirakl(name, cfg)
         else:
             r = _test_ftp(name, cfg)
 

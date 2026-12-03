@@ -145,6 +145,16 @@ CONNECTIONS = {
         "refresh_token": "",
         "site_id":       "77",
     },
+    # Conrad-Marktplatz (Mirakl): Spezifikation, später Produkt-/Angebotsupload.
+    # host = Mirakl-URL (https://<instanz>.mirakl.net), api_key aus Mirakl-Backoffice → Profil.
+    "conrad_mirakl": {
+        "host":        "",
+        "protocol":    "mirakl-api",
+        "api_key":     "",
+        "shop_id":     "",
+        "auth_header": "Authorization",
+        "auth_prefix": "",
+    },
     "ebay_sandbox": {
         "host":          "api.sandbox.ebay.com",
         "protocol":      "ebay-api",
