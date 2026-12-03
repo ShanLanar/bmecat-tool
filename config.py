@@ -148,7 +148,7 @@ CONNECTIONS = {
     # Conrad-Marktplatz (Mirakl): Spezifikation, später Produkt-/Angebotsupload.
     # host = Mirakl-URL (https://<instanz>.mirakl.net), api_key aus Mirakl-Backoffice → Profil.
     "conrad_mirakl": {
-        "host":        "",
+        "host":        "https://conradb2b-prod.mirakl.net",   # laut Conrad-Seller-Doku (Abschnitt API)
         "protocol":    "mirakl-api",
         "api_key":     "",
         "shop_id":     "",
