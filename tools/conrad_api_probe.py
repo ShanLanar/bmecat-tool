@@ -43,7 +43,7 @@ def main():
             f.write(f"GET {path} {params or ''}\nHTTP {status}\n"
                     + "".join(f"{k}: {v}\n" for k, v in headers.items() if k.lower() in
                               ("content-type", "x-ratelimit-remaining", "retry-after", "date")) + "\n"
-                    + text[:400000])
+                    + text)
         data = None
         try:
             data = json.loads(text)
@@ -61,9 +61,10 @@ def main():
         print(f"{'✓' if status < 400 else '✗'} {name:<28} HTTP {status}  {info or text[:100]!r}")
         return data
 
+    a_h1 = a_h2 = None
     call("01_version", "/api/version")
     h = call("02_hierarchies", "/api/hierarchies")
-    call("03_attributes_alle", "/api/products/attributes")
+    a_all = call("03_attributes_alle", "/api/products/attributes")
     leaf = None
     hl = find_list(h, "hierarchies") if h is not None else []
     parents = {x.get("parent_code") or x.get("parent") for x in hl if isinstance(x, dict)}
@@ -72,10 +73,39 @@ def main():
             leaf = x.get("code")
             break
     if leaf:
-        call("04_attributes_hierarchy", "/api/products/attributes", {"hierarchy": leaf})
-        call("05_attributes_hierarchy_code", "/api/products/attributes", {"hierarchy_code": leaf})
-    call("06_values_lists", "/api/values_lists")
-    print(f"\nRohantworten liegen in {out}\nBitte den Ordner (ZIP) hochladen – dann passe ich die Auswertung an.")
+        a_h1 = call("04_attributes_hierarchy", "/api/products/attributes", {"hierarchy": leaf})
+        a_h2 = call("05_attributes_hierarchy_code", "/api/products/attributes", {"hierarchy_code": leaf})
+    v = call("06_values_lists", "/api/values_lists")
+    # ── Auswertung der Antworten (klein, zum Hochladen) ──────────────────────
+    import collections
+    from lib.conrad_spec_api import parse_hierarchies, parse_attributes, parse_value_lists
+    lines = []
+    ph = parse_hierarchies(h) if h is not None else []
+    ch = collections.Counter(x["parent"] for x in ph)
+    leaves = [x for x in ph if not ch.get(x["code"])]
+    lines.append(f"H11: {len(ph)} Kategorien, {len(leaves)} Blätter, Beispiel: {ph[:3]}")
+    lines.append(f"     Ebenen: {dict(collections.Counter(str(x['level']) for x in ph))}")
+    for name, d in (("alle", a_all), ("hierarchy", a_h1), ("hierarchy_code", a_h2)):
+        if d is None:
+            continue
+        at = parse_attributes(d)
+        lines.append(f"PM11 {name}: {len(at)} Attribute, Stufen {dict(collections.Counter(x['level'] for x in at))}, "
+                     f"verschiedene hierarchy_code: {len(set(x['hierarchy'] for x in at))} "
+                     f"(Beispiele {sorted(set(x['hierarchy'] for x in at))[:8]}), "
+                     f"eindeutige Codes {len(set(x['code'] for x in at))}")
+        lines.append("     Pflicht: " + ", ".join(sorted({x['code'] for x in at if x['level'] == 'REQUIRED'})[:30]))
+    if a_all is not None and a_h1 is not None:
+        sa = {(x["code"], x["level"], x["hierarchy"]) for x in parse_attributes(a_all)}
+        sb = {(x["code"], x["level"], x["hierarchy"]) for x in parse_attributes(a_h1)}
+        lines.append(f"PM11 Filter wirkt: {'JA' if sa != sb else 'NEIN (identisch mit ungefiltert)'}; "
+                     f"nur ungefiltert: {len(sa - sb)}, nur gefiltert: {len(sb - sa)}")
+    vl = parse_value_lists(v) if v is not None else {}
+    lines.append(f"VL11: {len(vl)} Listen, größte: {sorted(((len(x), k) for k, x in vl.items()), reverse=True)[:5]}")
+    summary = "\n".join(lines)
+    print("\n" + summary)
+    with open(os.path.join(out, "00_zusammenfassung.txt"), "w", encoding="utf-8") as f:
+        f.write(summary + "\n")
+    print(f"\nRohantworten liegen in {out}\nBitte nur 00_zusammenfassung.txt (und 02_hierarchies.txt) hochladen.")
 
 
 if __name__ == "__main__":

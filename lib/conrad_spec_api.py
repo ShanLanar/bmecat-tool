@@ -136,6 +136,10 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
             if i % 25 == 0:
                 p(f"  … {i}/{len(todo)}", tag="dim")
         leaves = todo
+        sigs = {tuple(sorted((x["code"], x["level"]) for x in v)) for v in leaf_attrs.values()}
+        if len(todo) > 3 and len(sigs) == 1:
+            raise ValueError("PM11 liefert für alle Kategorien dasselbe – der Kategoriefilter wirkt nicht. "
+                             "Bitte py tools\\conrad_api_probe.py laufen lassen und 00_zusammenfassung.txt schicken.")
 
     attributes: dict = {}
     categories: dict = {}
