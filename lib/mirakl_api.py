@@ -28,7 +28,10 @@ class MiraklClient:
             raise MiraklError("Mirakl-URL fehlt (Konfiguration → Verbindungen → CONRAD_MIRAKL).")
         if not host.lower().startswith(("http://", "https://")):
             host = "https://" + host
-        self.base = host
+        for suf in ("/api", "/api/"):          # Basis-URL ohne /api (die Pfade enthalten es schon)
+            if host.lower().endswith(suf.rstrip("/")):
+                host = host[:-4]
+        self.base = host.rstrip("/")
         self.key = (cfg.get("api_key") or "").strip()
         if not self.key:
             raise MiraklError("API-Key fehlt (Konfiguration → Verbindungen → CONRAD_MIRAKL).")
