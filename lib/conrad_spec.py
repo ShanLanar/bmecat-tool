@@ -147,3 +147,57 @@ def write_report(spec: dict, out_dir: str) -> dict:
             w.writerow([code, a["label"], a.get("n_values") or "", n_req.get(code, ""), n_rec.get(code, ""),
                         a["example"], re.sub(r"\s+", " ", a["description"])])
     return {"pflichtfelder": p1, "attribute": p2}
+
+
+# ── Mehrere Vorlagen zusammenführen / Abdeckung prüfen ───────────────────────
+
+def merge_specs(base: dict, add: dict) -> dict:
+    """
+    Führt zwei Spezifikationen zusammen (z.B. mehrere Vorlagen-Downloads mit je
+    anderen Produktgruppen). Produktgruppen und Wertelisten werden vereinigt,
+    bei gleicher Gruppe gewinnt die neuere Vorlage (add).
+    """
+    out = {"template": ", ".join(x for x in (base.get("template"), add.get("template")) if x),
+           "created": datetime.now().isoformat(timespec="seconds"),
+           "attributes": dict(base.get("attributes", {})), "categories": dict(base.get("categories", {})),
+           "lists": {k: list(v) for k, v in base.get("lists", {}).items()}}
+    for code, a in add.get("attributes", {}).items():
+        out["attributes"][code] = {**out["attributes"].get(code, {}), **a}
+    out["categories"].update(add.get("categories", {}))
+    for code, vals in add.get("lists", {}).items():
+        seen = set(out["lists"].get(code, []))
+        out["lists"].setdefault(code, []).extend(v for v in vals if v not in seen)
+    for code, a in out["attributes"].items():
+        a["n_values"] = len(out["lists"].get(code, []))
+    return out
+
+
+def mapping_categories(base_dir: str) -> dict:
+    """{mirakl_conrad_category: Anzahl Zeilen} aus channel_category_mapping.csv und eclass_channel_mapping.csv."""
+    import csv
+    out: dict = {}
+    for name in ("channel_category_mapping.csv", "eclass_channel_mapping.csv",
+                 os.path.join("channels", "channel_category_mapping.csv"),
+                 os.path.join("channels", "eclass_channel_mapping.csv")):
+        path = os.path.join(base_dir, name)
+        if not os.path.exists(path):
+            continue
+        for enc in ("utf-8-sig", "cp1252"):
+            try:
+                with open(path, "r", encoding=enc, newline="") as f:
+                    lines = [l for l in f if l.strip() and not l.lstrip().startswith("#")]
+                for row in csv.DictReader(lines, delimiter=";"):
+                    c = (row.get("mirakl_conrad_category") or "").strip()
+                    if c:
+                        out[c] = out.get(c, 0) + 1
+                break
+            except UnicodeDecodeError:
+                continue
+    return out
+
+
+def missing_categories(spec: dict, wanted: dict) -> dict:
+    """Produktgruppen aus dem Mapping, die in der Spezifikation fehlen (→ weitere Vorlage laden)."""
+    have = set(spec.get("categories", {}))
+    lower = {c.lower() for c in have}
+    return {c: n for c, n in wanted.items() if c not in have and c.lower() not in lower}

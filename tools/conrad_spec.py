@@ -4,6 +4,9 @@
 # Aufruf im Stammverzeichnis:
 #   py tools\conrad_spec.py "C:\...\neues Portal CONRAD products-and-offers-….xlsx"
 #   py tools\conrad_spec.py VORLAGE.xlsx --check-db     # zusätzlich: Marken der Artikel-DB gegen Conrads Markenliste
+#   py tools\conrad_spec.py V1.xlsx V2.xlsx V3.xlsx     # mehrere Vorlagen (je max. ~100 Produktgruppen) zusammenführen
+#   py tools\conrad_spec.py NEUE.xlsx --add             # zu vorhandener channels/conrad_spec.json hinzufügen
+#   (immer: Abgleich mit dem Mapping – welche Produktgruppen aus channel_category_mapping.csv fehlen noch)
 #
 # Schreibt:
 #   channels/conrad_spec.json            Spezifikation (Pflichtfelder, Wertelisten) für den späteren Export
@@ -23,8 +26,9 @@ sys.path.insert(0, ROOT)
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("template")
+    ap.add_argument("template", nargs="+")
     ap.add_argument("--check-db", action="store_true")
+    ap.add_argument("--add", action="store_true", help="zur vorhandenen Spezifikation hinzufügen statt ersetzen")
     args = ap.parse_args()
 
     import config as _cfg
@@ -35,9 +39,23 @@ def main():
         pass
     from lib import conrad_spec as cs
 
-    spec = cs.read_template(args.template, progress_cb=lambda m, **k: print(m))
     out = os.path.join(_cfg.BASE_DIR, "channels", "conrad_spec.json")
+    spec = cs.load_spec(out) if (args.add and os.path.exists(out)) else None
+    for path in args.template:
+        print(f"\n{os.path.basename(path)}:")
+        new = cs.read_template(path, progress_cb=lambda m, **k: print("  " + m))
+        spec = new if spec is None else cs.merge_specs(spec, new)
     cs.save_spec(spec, out)
+    print(f"\nSpezifikation: {len(spec['categories'])} Produktgruppen, {len(spec['attributes'])} Attribute")
+    wanted = cs.mapping_categories(_cfg.BASE_DIR)
+    if wanted:
+        miss = cs.missing_categories(spec, wanted)
+        print(f"Mapping: {len(wanted)} Conrad-Produktgruppen verwendet, {len(miss)} davon fehlen in der Spezifikation"
+              + (" – bitte im Seller-Portal eine weitere Vorlage mit diesen Gruppen laden und mit --add einlesen:" if miss else "."))
+        for c, n in sorted(miss.items(), key=lambda kv: -kv[1]):
+            print(f"  {n:>5} Zeilen  {c}")
+    else:
+        print("Mapping: keine mirakl_conrad_category in channel_category_mapping.csv gefunden.")
     rep = cs.write_report(spec, _cfg.DIRS.get("logs", os.path.join(_cfg.BASE_DIR, "logs")))
     common = cs.common_required(spec)
     print(f"\nPflichtfelder in ALLEN {len(spec['categories'])} Produktgruppen ({len(common)}):")
