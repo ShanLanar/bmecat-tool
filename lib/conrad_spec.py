@@ -203,3 +203,30 @@ def missing_categories(spec: dict, wanted: dict) -> dict:
     have = set(spec.get("categories", {}))
     lower = {c.lower() for c in have}
     return {c: n for c, n in wanted.items() if c not in have and c.lower() not in lower}
+
+
+def diff_specs(old: dict, new: dict) -> dict:
+    """
+    Unterschiede zweier Spezifikationen (z.B. alte Vorlage vs. frisch geladene Vorlage):
+      new_categories / removed_categories   Produktgruppen
+      newly_required   {code: [gruppen]}    in der neuen Vorlage Pflicht, in der alten nicht
+      no_longer_required                    umgekehrt
+      new_attributes                        Codes, die es vorher nicht gab
+      lists_changed    {code: (alt, neu)}   Werteliste hat eine andere Größe
+    """
+    oc, nc = old.get("categories", {}), new.get("categories", {})
+    out = {"new_categories": sorted(set(nc) - set(oc)), "removed_categories": sorted(set(oc) - set(nc)),
+           "newly_required": {}, "no_longer_required": {},
+           "new_attributes": sorted(set(new.get("attributes", {})) - set(old.get("attributes", {}))),
+           "lists_changed": {}}
+    for cat in set(oc) & set(nc):
+        o, n = set(oc[cat].get("required", [])), set(nc[cat].get("required", []))
+        for code in n - o:
+            out["newly_required"].setdefault(code, []).append(cat)
+        for code in o - n:
+            out["no_longer_required"].setdefault(code, []).append(cat)
+    ol, nl = old.get("lists", {}), new.get("lists", {})
+    for code in set(ol) & set(nl):
+        if len(ol[code]) != len(nl[code]):
+            out["lists_changed"][code] = (len(ol[code]), len(nl[code]))
+    return out
