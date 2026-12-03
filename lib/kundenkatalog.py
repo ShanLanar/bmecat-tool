@@ -69,6 +69,7 @@ DEFAULT_PROFILE = {
     "include_keywords": True,
     "include_udx":      False,
     "format":           "bmecat12",     # bmecat12 | conrad
+    "probelauf":        False,          # nur Format conrad: Auswertung ohne Preisliste und ohne Importdatei
     "conrad":           {},             # Conrad-Einstellungen (siehe lib/conrad_export.DEFAULTS), z.B. {"logistic_class": "Klein & Medium 2"}
     "postprocess":      True,          # normales Shop-Postprocessing (lib/db_postprocess) auf DB-Artikel
     "use_obs":          True,          # aus: Artikel ohne Treffer in der Artikel-DB werden verworfen (kein OBS-Rückgriff)
@@ -191,6 +192,40 @@ def load_prices(prof: dict, p: Callable) -> dict:
         d["aid"] = d.get("artnr") or (d.get("bestnr") or [""])[0] or nr
         out[nr] = d
     p(f"Preisliste {', '.join(map(str, nrs))}: {len(out)} Artikel mit Preis > 0")
+    return out
+
+
+def probe_prices(db_path: str, prof: dict, p: Callable) -> dict:
+    """
+    Probelauf ohne Preisliste: alle aktiven DB-Artikel der Profil-Lieferanten (Feld
+    'Lieferanten', leer = alle) mit dem DB-Preis als Platzhalter. Nur für die Auswertung –
+    der Probelauf schreibt keine Importdatei.
+    """
+    from lib.article_db import open_db
+    only = {n.strip().lower() for n in (prof.get("suppliers") or "").split(",") if n.strip()}
+    con = open_db(db_path)
+    try:
+        rows = con.execute("""
+            SELECT a.product_id, a.supplier_pid, a.ean, a.price_amount, a.tax, s.supplier_name
+            FROM articles a JOIN suppliers s ON s.id = a.supplier_id
+            WHERE a.active = 1 AND a.supplier_pid <> ''""").fetchall()
+    finally:
+        con.close()
+    out = {}
+    for r in rows:
+        if only and (r["supplier_name"] or "").lower() not in only:
+            continue
+        try:
+            price = float(r["price_amount"] or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        out[r["product_id"]] = {"nr": r["product_id"], "artnr": r["supplier_pid"], "bestnr": [], "ean": "",
+                                "price": price if price > 0 else 0.01,
+                                "tax": (float(r["tax"]) / 100.0) if r["tax"] not in (None, "") else 0.19,
+                                "aid": r["supplier_pid"]}
+    p(f"PROBELAUF: {len(out)} aktive Artikel"
+      + (f" der Lieferanten {prof.get('suppliers')}" if only else " aller Lieferanten")
+      + " aus der Artikel-DB (ohne Preisliste, Preis = Platzhalter)")
     return out
 
 
@@ -608,6 +643,20 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         return ""
 
     res = ce.convert_all(arts, spec, cfg, category_for, lambda a: _aid(a, prof), p)
+    if prof.get("probelauf"):
+        # Probelauf: keine Importdatei, nur Auswertung (out_path = Zusammenfassung je Produktgruppe)
+        rep_path = out_path[:-4] + "_luecken.csv"
+        ce.write_report(res["report"], rep_path)
+        sm = ce.write_probe_summary(res["outcomes"], out_path)
+        pct = sm["ok"] * 100 // sm["total"] if sm["total"] else 0
+        p(f"PROBELAUF Conrad: {sm['total']} Artikel geprüft, {sm['ok']} wären exportierbar ({pct} %), "
+          f"{sm['total'] - sm['ok']} würden abgelehnt – keine Importdatei erzeugt.", tag="ok")
+        for reason, n in sm["reasons"].most_common(10):
+            p(f"    {n:>6}  {reason}", tag="warn")
+        p(f"  Zusammenfassung je Produktgruppe: {os.path.basename(out_path)}, Einzelheiten: "
+          f"{os.path.basename(rep_path)}", tag="dim")
+        return {"articles": sm["total"], "groups": sm["groups"], "mapped": sm["ok"], "tree": None,
+                "excluded": sm["total"] - sm["ok"]}
     ncols = ce.write_csv(res["rows"], spec, res["cfg"], out_path)
     rep_path = out_path[:-4] + "_luecken.csv"
     ce.write_report(res["report"], rep_path)
@@ -678,9 +727,15 @@ def generate(prof: dict, progress_cb: Callable = None, file_progress_cb: Callabl
     label, ext, renderer = RENDERERS[fmt]
     p(f"Kundenkatalog '{prof.get('name')}' ({label}) …")
 
-    prices = load_prices(prof, p)
+    probe = bool(prof.get("probelauf")) and fmt == "conrad"
+    if probe:
+        prices = probe_prices(_cfg.DB_PATH, prof, p)
+    else:
+        prices = load_prices(prof, p)
     sources = [s.strip().lower() for s in (prof.get("sources") or "db").split(",") if s.strip()]
-    if not prof.get("use_obs", True):
+    if probe:
+        sources = ["db"]
+    elif not prof.get("use_obs", True):
         sources = [s for s in sources if s != "obs"]
         p("OBS-Quelle aus: Preislisten-Artikel ohne Treffer in der Artikel-DB werden verworfen.", tag="dim")
     arts, missing = [], list(prices.values())
@@ -802,7 +857,7 @@ def generate(prof: dict, progress_cb: Callable = None, file_progress_cb: Callabl
           f"{' und nicht im OBS' if 'obs' in sources else ', OBS-Quelle aus'}) → {os.path.basename(mpath)}",
           tag="warn")
 
-    no_cat = [a for a in arts if not a.get("kk_group")]
+    no_cat = [a for a in arts if not a.get("kk_group")] if fmt == "bmecat12" else []
     if no_cat:
         npath = os.path.join(out_dir, f"{cid}_{ts}_ohne_kategorie.csv")
         with open(npath, "w", encoding="utf-8-sig", newline="") as f:

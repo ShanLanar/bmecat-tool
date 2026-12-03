@@ -46,7 +46,8 @@ _BUYER_FIELDS = [("name", "Name"), ("name2", "Name 2"), ("contact", "Kontakt"), 
 _FLAGS = [("include_features", "Merkmale"), ("include_mimes", "Bilder/MIME"),
           ("include_keywords", "Keywords"), ("include_udx", "UDX"),
           ("postprocess", "Shop-Postprocessing (Blacklist, Offline, Regeln)"),
-          ("use_obs", "OBS-Rückgriff (aus = Artikel ohne DB-Treffer verwerfen)")]
+          ("use_obs", "OBS-Rückgriff (aus = Artikel ohne DB-Treffer verwerfen)"),
+          ("probelauf", "Probelauf Conrad (ohne Preisliste, nur Auswertung)")]
 
 
 class KundenkatalogeTab:

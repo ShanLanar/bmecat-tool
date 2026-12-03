@@ -330,10 +330,16 @@ def convert_all(arts: list, spec: dict, cfg: dict, category_for, aid_for, progre
     rows, report = [], []
     n_err = n_warn = 0
     excluded = []
+    outcomes = []                      # (aid, gruppe, ok?, erster Fehlergrund)
     for art in arts:
         aid = aid_for(art)
         row, gaps, group = conv.convert(art, aid)
         err = [g for g in gaps if g[0] == "FEHLER"]
+        first = ""
+        if err:
+            lbl = spec["attributes"].get(err[0][1], {}).get("label", err[0][1])
+            first = f"{lbl}: {err[0][2]}"
+        outcomes.append((aid, group, not (err and conv.cfg["block_on_gaps"]), first))
         for lvl, code, reason, val in gaps:
             if lvl != "INFO" or True:
                 report.append((aid, group, lvl, code, spec["attributes"].get(code, {}).get("label", ""), reason, val))
@@ -345,7 +351,32 @@ def convert_all(arts: list, spec: dict, cfg: dict, category_for, aid_for, progre
             n_warn += 1
         rows.append(row)
     return {"rows": rows, "report": report, "excluded": excluded, "n_err": n_err, "n_warn": n_warn,
-            "cfg": conv.cfg}
+            "cfg": conv.cfg, "outcomes": outcomes}
+
+
+def write_probe_summary(outcomes: list, path: str) -> dict:
+    """Probelauf: je Produktgruppe Artikelzahl, exportierbar, ausgeschlossen, häufigste Gründe."""
+    from collections import Counter, defaultdict
+    by = defaultdict(lambda: {"n": 0, "ok": 0, "reasons": Counter()})
+    for aid, group, ok, reason in outcomes:
+        d = by[group or "(ohne Produktgruppe)"]
+        d["n"] += 1
+        if ok:
+            d["ok"] += 1
+        elif reason:
+            d["reasons"][reason] += 1
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["produktgruppe", "artikel", "exportierbar", "ausgeschlossen", "haeufigste_gruende"])
+        for g, d in sorted(by.items(), key=lambda kv: -kv[1]["n"]):
+            w.writerow([g, d["n"], d["ok"], d["n"] - d["ok"],
+                        " | ".join(f"{n}× {r}" for r, n in d["reasons"].most_common(3))])
+    total = sum(d["n"] for d in by.values())
+    ok = sum(d["ok"] for d in by.values())
+    reasons = Counter()
+    for d in by.values():
+        reasons.update(d["reasons"])
+    return {"total": total, "ok": ok, "reasons": reasons, "groups": len(by)}
 
 
 def write_csv(rows: list, spec: dict, cfg: dict, path: str) -> int:
