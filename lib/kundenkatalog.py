@@ -68,7 +68,8 @@ DEFAULT_PROFILE = {
     "include_mimes":    True,
     "include_keywords": True,
     "include_udx":      False,
-    "format":           "bmecat12",
+    "format":           "bmecat12",     # bmecat12 | conrad
+    "conrad":           {},             # Conrad-Einstellungen (siehe lib/conrad_export.DEFAULTS), z.B. {"logistic_class": "Klein & Medium 2"}
     "postprocess":      True,          # normales Shop-Postprocessing (lib/db_postprocess) auf DB-Artikel
     "use_obs":          True,          # aus: Artikel ohne Treffer in der Artikel-DB werden verworfen (kein OBS-Rückgriff)
     "supplier": {"id_type": "iln", "id": "", "name": "", "name2": "", "contact": "",
@@ -151,7 +152,8 @@ def export_dir(prof: dict) -> str:
 def archive_files(prof: dict) -> list:
     """[(pfad, mtime)] der bisher erzeugten Kataloge, neueste zuerst."""
     files = glob.glob(os.path.join(export_dir(prof), "*.*"))
-    files = [f for f in files if not f.endswith((".tmp", ".csv"))]
+    reports = ("_fehlend.csv", "_dubletten.csv", "_ohne_kategorie.csv", "_luecken.csv")
+    files = [f for f in files if not f.endswith(".tmp") and not f.endswith(reports)]
     return sorted(((f, os.path.getmtime(f)) for f in files), key=lambda x: -x[1])
 
 
@@ -576,8 +578,54 @@ def render_bmecat12(prof: dict, arts: list, tree: TreeBuilder, out_path: str, p:
     return {"articles": len(arts), "groups": len(tree.used), "mapped": len(maps), "tree": dict(tree.stats)}
 
 
+def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> dict:
+    """Conrad (Mirakl): Produkt + Angebot als CSV im Format der Vorlage, mit Lückenbericht."""
+    import config as _cfg
+    from collections import Counter
+    from lib import conrad_spec as cs, conrad_export as ce, channel_mapping as cm
+    spec_path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_spec.json")
+    if not os.path.exists(spec_path):
+        raise ValueError("channels/conrad_spec.json fehlt – zuerst 'py tools\\conrad_spec.py <Vorlage>.xlsx' ausführen.")
+    spec = cs.load_spec(spec_path)
+    cfg = dict(prof.get("conrad") or {})
+    cfg["feature_map"] = ce.load_feature_map(_cfg.BASE_DIR)
+    if prof.get("mime_root"):
+        cfg.setdefault("image_base", prof["mime_root"])
+    maps = cm.load_category_mappings(_cfg.BASE_DIR)
+    emaps = cm.load_eclass_mappings(_cfg.BASE_DIR)
+    if not maps and not emaps:
+        p("Kein Kanal-Mapping (channels/channel_category_mapping.csv) gefunden – alle Artikel ohne Produktgruppe.",
+          tag="warn")
+
+    def category_for(art: dict) -> str:
+        for code, _name in reversed(art.get("kk_path") or []):          # Blatt zuerst, dann aufwärts
+            c = cm.get_channel_category(maps, code, "mirakl_conrad")
+            if c:
+                return c
+        grp = (art.get("reference_feature_group_id") or "").strip()
+        if grp:
+            return cm.get_channel_category_by_eclass(emaps, grp, "mirakl_conrad")
+        return ""
+
+    res = ce.convert_all(arts, spec, cfg, category_for, lambda a: _aid(a, prof), p)
+    ncols = ce.write_csv(res["rows"], spec, res["cfg"], out_path)
+    rep_path = out_path[:-4] + "_luecken.csv"
+    ce.write_report(res["report"], rep_path)
+    p(f"Conrad: {len(res['rows'])} Artikel geschrieben ({ncols} Spalten), {res['n_err']} wegen Pflichtfeld-Lücken "
+      f"nicht exportiert, {res['n_warn']} mit Warnungen → {os.path.basename(rep_path)}",
+      tag="ok" if res["rows"] else "warn")
+    reasons = Counter((r[3], r[5]) for r in res["report"] if r[2] == "FEHLER")
+    for (code, reason), n in reasons.most_common(8):
+        lbl = spec["attributes"].get(code, {}).get("label", code)
+        p(f"    {n:>6}  {lbl}: {reason}", tag="warn")
+    groups = {r.get("category") for r in res["rows"] if r.get("category")}
+    return {"articles": len(res["rows"]), "groups": len(groups), "mapped": len(res["rows"]), "tree": None,
+            "excluded": len(res["excluded"])}
+
+
 RENDERERS = {
     "bmecat12": ("BMEcat 1.2 (XML)", ".xml", render_bmecat12),
+    "conrad":   ("Conrad / Mirakl (CSV)", ".csv", render_conrad),
 }
 
 
@@ -738,9 +786,10 @@ def generate(prof: dict, progress_cb: Callable = None, file_progress_cb: Callabl
     out_path = os.path.join(out_dir, f"{cid}_{ts}{ext}")
     stats = renderer(prof, arts, tree, out_path, p)
     ts_ = tree.stats
-    p(f"Baum: {stats['groups']} Gruppen – {ts_['mapped']} Artikel per Mapping im Zentralshop, "
-      f"{ts_['zentralshop']} direkt im Zentralshop, {ts_['hung']} über Lieferantenbaum unter der Wurzel, "
-      f"{ts_['db_path']} aus DB-Pfad, {ts_['none']} ohne Kategorie", tag="dim")
+    if stats.get("tree") is not None:
+      p(f"Baum: {stats['groups']} Gruppen – {ts_['mapped']} Artikel per Mapping im Zentralshop, "
+        f"{ts_['zentralshop']} direkt im Zentralshop, {ts_['hung']} über Lieferantenbaum unter der Wurzel, "
+        f"{ts_['db_path']} aus DB-Pfad, {ts_['none']} ohne Kategorie", tag="dim")
 
     if missing:
         mpath = os.path.join(out_dir, f"{cid}_{ts}_fehlend.csv")
@@ -772,7 +821,8 @@ def generate(prof: dict, progress_cb: Callable = None, file_progress_cb: Callabl
           f"{len(diff['removed'])} entfallen, {len(diff['price_changed'])} Preisänderungen")
     size = os.path.getsize(out_path) / 1024 / 1024
     p(f"Kundenkatalog geschrieben: {out_path} ({stats['articles']} Artikel, {size:.1f} MB)", tag="ok")
-    reports = sorted(f for f in os.listdir(out_dir) if f.startswith(f"{cid}_{ts}") and f.endswith(".csv"))
+    reports = sorted(f for f in os.listdir(out_dir) if f.startswith(f"{cid}_{ts}") and f.endswith(".csv")
+                     and os.path.join(out_dir, f) != out_path)
     if reports:
         p(f"  Reports im Archivordner {out_dir}: {', '.join(reports)}", tag="dim")
 

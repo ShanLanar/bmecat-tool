@@ -38,7 +38,7 @@ def read_template(xlsx_path: str, progress_cb=None) -> dict:
     rows = list(wb["Columns"].iter_rows(values_only=True))
     hdr = rows[0]
     cats = [c for c in hdr[4:] if c]
-    attributes, categories = {}, {c: {"required": [], "recommended": []} for c in cats}
+    attributes, categories = {}, {c: {"required": [], "recommended": [], "optional": []} for c in cats}
     for r in rows[1:]:
         code = (r[0] or "").strip() if r and r[0] else ""
         if not code:
@@ -50,6 +50,8 @@ def read_template(xlsx_path: str, progress_cb=None) -> dict:
                 categories[cat]["required"].append(code)
             elif lvl == "RECOMMENDED":
                 categories[cat]["recommended"].append(code)
+            elif lvl == "OPTIONAL":
+                categories[cat]["optional"].append(code)
     p(f"Columns: {len(attributes)} Attribute, {len(categories)} Produktgruppen")
 
     # ── ReferenceData: Wertelisten je Attributcode ───────────────────────────

@@ -31,6 +31,11 @@ _FIELDS = [
     ("group_system_name", "GROUP_SYSTEM_NAME", 28, ""),
     ("mime_root",       "MIME_ROOT",          40, "Bild-Basis-URL (optional)"),
     ("format",          "Format",             12, ", ".join(kk.RENDERERS)),
+    ("conrad_logistic_class", "Conrad Logistikklasse", 24, "nur Format conrad: z.B. Klein & Medium 2, Sperrgut, Palette"),
+    ("conrad_warehouse", "Conrad Lagerort",    6, "nur Format conrad: 1-5"),
+    ("conrad_leadtime", "Conrad Lieferfrist",  6, "nur Format conrad: Tage (leer = nicht befüllen)"),
+    ("conrad_state",    "Conrad Angebotsstatus", 12, "nur Format conrad: Neu"),
+    ("conrad_unknown_brand", "Conrad unbekannte Marke", 8, "gap = Artikel nicht exportieren | noname = 'No Name'"),
     ("notes",           "Notizen",            40, ""),
 ]
 _SUPPLIER_FIELDS = [("id", "ILN/ID"), ("name", "Name"), ("name2", "Name 2"), ("contact", "Kontakt"),
@@ -184,8 +189,14 @@ class KundenkatalogeTab:
     def _show(self, prof):
         self._current = prof
         src = prof or kk.DEFAULT_PROFILE
+        from lib import conrad_export as _ce
         for key, v in self._vars.items():
-            v.set("" if src.get(key) is None else str(src.get(key)))
+            if key.startswith("conrad_"):
+                k = key[len("conrad_"):]
+                val = (src.get("conrad") or {}).get(k, _ce.DEFAULTS.get(k, ""))
+                v.set("" if val is None else str(val))
+            else:
+                v.set("" if src.get(key) is None else str(src.get(key)))
         for key, v in self._sup_vars.items():
             v.set((src.get("supplier") or {}).get(key, "") or "")
         for key, v in self._buy_vars.items():
@@ -198,8 +209,13 @@ class KundenkatalogeTab:
 
     def _collect(self) -> dict:
         prof = dict(self._current) if self._current else dict(kk.DEFAULT_PROFILE)
+        conrad = dict(prof.get("conrad") or {})
         for key, v in self._vars.items():
-            prof[key] = v.get().strip()
+            if key.startswith("conrad_"):
+                conrad[key[len("conrad_"):]] = v.get().strip()
+            else:
+                prof[key] = v.get().strip()
+        prof["conrad"] = conrad
         prof["supplier"] = {k: v.get().strip() for k, v in self._sup_vars.items()}
         prof["supplier"]["id_type"] = (self._current or {}).get("supplier", {}).get("id_type", "iln") or "iln"
         prof["buyer"] = {k: v.get().strip() for k, v in self._buy_vars.items()}
