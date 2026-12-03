@@ -37,7 +37,14 @@ def read_template(xlsx_path: str, progress_cb=None) -> dict:
     # ── Columns: Attribute + Anforderungsmatrix ──────────────────────────────
     rows = list(wb["Columns"].iter_rows(values_only=True))
     hdr = rows[0]
-    cats = [c for c in hdr[4:] if c]
+    # Nur Spalten mit Anforderungsstufen sind Produktgruppen (neue Vorlagen haben z.B. eine
+    # Spalte "Variantenachse" ohne Stufen – das ist keine Gruppe)
+    cats = []
+    for j, c in enumerate(hdr[4:], 4):
+        if c and any(len(r) > j and r[j] in _LEVELS for r in rows[1:]):
+            cats.append(c)
+    cat_idx = [j for j, c in enumerate(hdr) if j >= 4 and c in cats]
+    cat_cols = [hdr[j] for j in cat_idx]
     attributes, categories = {}, {c: {"required": [], "recommended": [], "optional": []} for c in cats}
     for r in rows[1:]:
         code = (r[0] or "").strip() if r and r[0] else ""
@@ -45,7 +52,7 @@ def read_template(xlsx_path: str, progress_cb=None) -> dict:
             continue
         attributes[code] = {"label": (r[1] or "").strip(), "description": (r[2] or "").strip(),
                             "example": "" if r[3] is None else str(r[3]).strip()}
-        for cat, lvl in zip(cats, r[4:]):
+        for cat, lvl in zip(cat_cols, [r[j] if len(r) > j else None for j in cat_idx]):
             if lvl == "REQUIRED":
                 categories[cat]["required"].append(code)
             elif lvl == "RECOMMENDED":

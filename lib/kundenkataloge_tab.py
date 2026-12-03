@@ -36,6 +36,9 @@ _FIELDS = [
     ("conrad_leadtime", "Conrad Lieferfrist",  6, "nur Format conrad: Tage (leer = nicht befüllen)"),
     ("conrad_state",    "Conrad Angebotsstatus", 12, "nur Format conrad: Neu"),
     ("conrad_unknown_brand", "Conrad unbekannte Marke", 8, "gap = Artikel nicht exportieren | noname = 'No Name'"),
+    ("conrad_unknown_group", "Conrad unbekannte Gruppe", 10, "standard = Standard-Pflichtfelder prüfen | gap = nicht exportieren"),
+    ("conrad_require_extra", "Conrad zusätzl. Pflicht", 60, "Codes (Komma), die Conrad faktisch verlangt, z.B. Product.Customs.CountryOfOrigin"),
+    ("conrad_ce_default", "Conrad CE-konform", 14, "Ja | Nein | nicht relevant – leer = nicht befüllen"),
     ("notes",           "Notizen",            40, ""),
 ]
 _SUPPLIER_FIELDS = [("id", "ILN/ID"), ("name", "Name"), ("name2", "Name 2"), ("contact", "Kontakt"),
@@ -195,6 +198,8 @@ class KundenkatalogeTab:
             if key.startswith("conrad_"):
                 k = key[len("conrad_"):]
                 val = (src.get("conrad") or {}).get(k, _ce.DEFAULTS.get(k, ""))
+                if isinstance(val, (list, tuple)):
+                    val = ", ".join(str(x) for x in val)
                 v.set("" if val is None else str(val))
             else:
                 v.set("" if src.get(key) is None else str(src.get(key)))

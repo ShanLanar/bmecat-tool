@@ -35,7 +35,37 @@ DEFAULTS = {
     "block_on_gaps":  True,          # Artikel mit Pflichtfeld-Lücke nicht exportieren
     "all_columns":    False,         # False: nur benötigte/gefüllte Spalten, True: alle Spalten der Vorlage
     "image_base":     "",            # Basis-URL für Bilddateinamen (sonst Profil-mime_root)
+    "unknown_group":  "standard",    # Produktgruppe nicht in der Spezifikation: standard = die 15 gemeinsamen
+                                     # Pflichtfelder prüfen (nicht verifiziert) | gap = Artikel nicht exportieren
+    # Felder, die laut Vorlage nur "empfohlen" sind, die Conrad aber faktisch verlangt (Ablehnungen im
+    # Conrad-Fehlerreport: Ursprungsland, Verkaufsverpackung Maße/Gewicht). Fehlt eines → Lücke (FEHLER).
+    "require_extra":  ["Product.Customs.CountryOfOrigin", "Product.Packing.Presentation.Depth",
+                       "Product.Packing.Presentation.Width", "Product.Packing.Presentation.Height",
+                       "Product.Packing.Weight"],
+    "ce_default":     "",            # CE-konform für alle Artikel setzen: Ja | Nein | nicht relevant (leer = nicht befüllen)
 }
+
+# ISO-Code/Kürzel → Ländername in Conrads Liste "Ursprungsland" (deutsche Namen, teils abgekürzt)
+_COUNTRY = {"DE": "Deutschland", "D": "Deutschland", "AT": "Österreich", "CH": "Schweiz", "CN": "China",
+            "FR": "Frankreich", "IT": "Italien", "ES": "Spanien", "NL": "Niederlande", "BE": "Belgien",
+            "PL": "Polen", "CZ": "Tschechien", "HU": "Ungarn", "TR": "Türkei", "US": "USA", "JP": "Japan",
+            "KR": "Südkorea", "TW": "Taiwan", "VN": "Vietnam", "IN": "Indien", "ID": "Indonesien",
+            "TH": "Thailand", "MY": "Malaysia", "PT": "Portugal", "SE": "Schweden", "DK": "Dänemark",
+            "FI": "Finnland", "NO": "Norwegen", "SK": "Slowakei", "SI": "Slowenien", "RO": "Rumänien",
+            "BG": "Bulgarien", "GR": "Griechenland", "IE": "Irland", "LT": "Litauen", "LV": "Lettland",
+            "EE": "Estland", "HR": "Kroatien", "LU": "Luxemburg", "MX": "Mexiko", "BR": "Brasilien",
+            "CA": "Kanada", "PH": "Philippinen", "PK": "Pakistan", "BD": "Bangladesh", "LK": "Sri Lanka",
+            "HK": "Hongkong", "IL": "Israel", "RU": "Russische Foed.", "UA": "Ukraine", "RS": "Serbien",
+            "MA": "Marokko", "TN": "Tunesien", "EG": "Ägypten", "ZA": "Südafrika", "AU": "Australien",
+            "NZ": "Neuseeland", "SG": "Singapur", "AE": "Ver.Arab.Emir.", "KH": "Kambodscha"}
+# Ursprungsregion (Zoll-Schlüssel 01-16) → Bundesland in Conrads Liste
+_REGION = {"01": "Schleswig-Holstein", "02": "Hamburg", "03": "Niedersachsen", "04": "Bremen",
+           "05": "Nordrhein-Westfalen", "06": "Hessen", "07": "Rheinland-Pfalz", "08": "Baden-Württemberg",
+           "09": "Bayern", "10": "Saarland", "11": "Berlin", "12": "Brandenburg", "13": "Mecklenburg-Vorpommern",
+           "14": "Sachsen", "15": "Sachsen-Anhalt", "16": "Thüringen"}
+# Länder der Liste "Produktsicherheit – Land" (ISO) – Zuordnung aus Kürzel/Name
+_SAFETY_ISO = {"D": "DE", "DEUTSCHLAND": "DE", "GERMANY": "DE", "ÖSTERREICH": "AT", "SCHWEIZ": "CH",
+               "FRANKREICH": "FR", "ITALIEN": "IT", "NIEDERLANDE": "NL", "BELGIEN": "BE", "POLEN": "PL"}
 
 # DB-/BMEcat-Einheiten (UN/ECE) → Conrad "Verkaufsmengeneinheit"
 _BASEUNIT = {"C62": "Stück", "PCE": "Stück", "H87": "Stück", "NMB": "Stück", "PK": "Pack", "PA": "Pack",
@@ -62,6 +92,11 @@ _CORE = {"category", "Product.SellerProductID", "SHOP.PRODUCT.TITLE", "Product.E
          "ATT.GLOBAL.NoCUperOU__UNIT", "Product.TaxIndicator", "sku", "product-id", "product-id-type",
          "price", "state", "reversecharge", "warehouse", "quantity", "logistic-class", "leadtime-to-ship",
          "ATT.Text.ProductHeadline", "ATT.Text.ProductTextLong", "Product.PrimaryImageURL_MP"}
+_CORE |= {"Product.Customs.CountryOfOrigin", "Product.Customs.RegionOfOrigin", "Product.Customs.Taric",
+          "Product.Packing.Presentation.Depth", "Product.Packing.Presentation.Width",
+          "Product.Packing.Presentation.Height", "Product.Packing.Weight", "Product.CE.Compliant",
+          "product-safety-name", "product-safety-electronic-address", "product-safety-street",
+          "product-safety-house-no", "product-safety-zip", "product-safety-city", "product-safety-country"}
 _IMG_CODES = ["Product.PrimaryImageURL_MP", "Product.Image02URL_MP", "Product.Image03URL_MP",
               "Product.Image04URL_MP", "Product.Image05URL_MP"]
 
@@ -106,6 +141,12 @@ class Converter:
         # pflegbare Zuordnung DB-Merkmal → Conrad-Etikett (channels/conrad_feature_map.csv: feature;label)
         self.feature_label = {**_FEATURE_LABEL, **{k.lower(): v for k, v in (self.cfg.get("feature_map") or {}).items()}}
         self._cat_low = {c.lower(): c for c in self.cats}
+        # gemeinsame Pflichtfelder aller bekannten Produktgruppen = Standard für unbekannte Gruppen
+        reqs = [set(d["required"]) for d in self.cats.values()]
+        common = set.intersection(*reqs) if reqs else set()
+        self.default_required = [c for c in self.attrs if c in common]
+        extra = self.cfg.get("require_extra") or []
+        self.require_extra = [x.strip() for x in (extra.split(",") if isinstance(extra, str) else extra) if x.strip()]
 
     # ── Hilfen ──────────────────────────────────────────────────────────────
     def _applicable(self, cat: str) -> set:
@@ -143,6 +184,83 @@ class Converter:
                 return value * base / _TO_BASE[cand], cand
         return None
 
+    # ── Zoll-, Verpackungs-, CE- und Produktsicherheitsfelder ───────────────
+    def _special(self, art: dict, feats: dict, row: dict, gap, applicable: set):
+        def fv(*names):
+            for n in names:
+                f = feats.get(n.lower())
+                if f and str(f.get("fvalue") or "").strip():
+                    return str(f["fvalue"]).strip(), (f.get("funit") or "").strip()
+            return "", ""
+
+        def put(code, value):
+            if code not in applicable or value in (None, ""):
+                return False
+            v, note = self.list_value(code, value)
+            if v is None:
+                gap("INFO", code, note, str(value))
+                return False
+            row[code] = v
+            return True
+
+        # Ursprungsland → deutscher Ländername aus Conrads Liste
+        raw, _u = fv("Ursprungsland", "Herkunftsland")
+        country = ""
+        if raw:
+            if put("Product.Customs.CountryOfOrigin", _COUNTRY.get(raw.strip().upper(), raw.strip())):
+                country = row["Product.Customs.CountryOfOrigin"]
+            elif "Product.Customs.CountryOfOrigin" in applicable:
+                gap("WARNUNG", "Product.Customs.CountryOfOrigin", f"Ursprungsland '{raw}' nicht zuordenbar", raw)
+        # Ursprungsregion: Pflicht bei Deutschland (Zoll-Schlüssel 01–16 oder Klartext)
+        if country == "Deutschland":
+            reg, _u = fv("Ursprungsregion")
+            reg = _REGION.get(reg.strip().zfill(2), reg.strip()) if reg else ""
+            if reg:
+                put("Product.Customs.RegionOfOrigin", reg)
+            if row.get("Product.Customs.RegionOfOrigin") in (None, ""):
+                gap("FEHLER", "Product.Customs.RegionOfOrigin", "Ursprungsland Deutschland: Ursprungsregion fehlt", reg)
+        # Zolltarifnummer (8 Stellen, nur Ziffern)
+        taric, _u = fv("Zolltarifnummer", "Zolltarif", "Statistische Warennummer")
+        digits = re.sub(r"\D", "", taric)
+        if digits and "Product.Customs.Taric" in applicable:
+            if len(digits) < 8:
+                gap("WARNUNG", "Product.Customs.Taric", f"Zolltarifnummer hat nur {len(digits)} Stellen", taric)
+            else:
+                row["Product.Customs.Taric"] = digits[:8]
+        # Verkaufsverpackung: Länge→Tiefe, Breite, Höhe (mm); Gewicht inkl. Verpackung in g
+        for code, name in (("Product.Packing.Presentation.Depth", "Länge"), ("Product.Packing.Presentation.Width", "Breite"),
+                           ("Product.Packing.Presentation.Height", "Höhe")):
+            val, unit = fv(name)
+            n = _num(val)
+            if n and n > 0 and code in applicable:
+                row[code] = str(int(round(n * _TO_BASE.get(unit.lower(), 1.0))))
+        val, unit = fv("Gewicht")
+        n = _num(val)
+        if n and n > 0 and "Product.Packing.Weight" in applicable:
+            row["Product.Packing.Weight"] = str(int(round(n * _TO_BASE.get(unit.lower() or "kg", 1.0))))
+        # CE: nur wenn im Profil festgelegt
+        if self.cfg.get("ce_default"):
+            put("Product.CE.Compliant", self.cfg["ce_default"])
+        elif "Product.CE.Compliant" in applicable:
+            gap("INFO", "Product.CE.Compliant", "CE-Konformität nicht befüllt (Profil 'ce_default' setzen)", "")
+        # Produktsicherheit (GPSR): Verantwortlicher aus den GPSR-Merkmalen
+        name, _u = fv("GPSR Hersteller Name")
+        if name:
+            put("product-safety-name", name)
+            put("product-safety-electronic-address", fv("GPSR Hersteller E-Mail")[0])
+            street = fv("GPSR Hersteller Straße")[0]
+            m = re.match(r"^(.*?)[\s,]+(\d+\s*[A-Za-z]?(?:\s*[-/]\s*\d+\s*[A-Za-z]?)?)$", street)
+            put("product-safety-street", m.group(1).strip() if m else street)
+            if m:
+                put("product-safety-house-no", m.group(2).strip())
+            put("product-safety-zip", fv("GPSR Hersteller PLZ")[0])
+            put("product-safety-city", fv("GPSR Hersteller Ort")[0])
+            c = fv("GPSR Hersteller Land")[0]
+            put("product-safety-country", _SAFETY_ISO.get(c.upper(), c.upper() if len(c) == 2 else c))
+        elif "product-safety-name" in applicable:
+            gap("WARNUNG", "product-safety-name", "kein GPSR-Verantwortlicher (Merkmal 'GPSR Hersteller Name') – "
+                "Produktsicherheitsangaben leer", "")
+
     # ── Ein Artikel ─────────────────────────────────────────────────────────
     def convert(self, art: dict, aid: str) -> tuple:
         """Returns (row {code: wert}, gaps [(stufe, code, grund, wert)], gruppe)."""
@@ -155,11 +273,16 @@ class Converter:
 
         group_raw = (self.category_for(art) or "").strip()
         group = group_raw if group_raw in self.cats else self._cat_low.get(group_raw.lower(), "")
-        if not group:
+        unverified = False
+        if not group and group_raw and cfg["unknown_group"] == "standard":
+            group, unverified = group_raw, True
+            gap("WARNUNG", "category", "Produktgruppe nicht in den geladenen Vorlagen – Standard-Pflichtfelder, "
+                "nicht verifiziert", group_raw)
+        elif not group:
             gap("FEHLER", "category", "keine gültige Conrad-Produktgruppe" +
                 (f" ('{group_raw}' nicht in Spezifikation)" if group_raw else " (nicht gemappt)"), group_raw)
         row["category"] = group
-        applicable = self._applicable(group) if group else set()
+        applicable = (set(self.attrs) if unverified else self._applicable(group)) if group else set()
 
         row["Product.SellerProductID"] = aid
         row["sku"] = aid
@@ -288,15 +411,22 @@ class Converter:
                 row[code] = v
             used.add(code)
 
-        # Pflichtfelder der Produktgruppe
+        self._special(art, feats, row, gap, applicable)
+
+        # Pflichtfelder der Produktgruppe (unbekannte Gruppe: die gemeinsamen Standard-Pflichtfelder)
         if group:
             already = {g[1] for g in gaps if g[0] == "FEHLER"}
-            for code in self.cats[group]["required"]:
+            required = self.default_required if unverified else self.cats[group]["required"]
+            for code in required:
                 if row.get(code) in (None, "") and code not in already:
                     gap("FEHLER", code, "Pflichtfeld leer", "")
-            for code in self.cats[group]["recommended"]:
-                if row.get(code) in (None, "") and code not in _CORE:
-                    gap("INFO", code, "empfohlen, leer", "")
+            for code in self.require_extra:
+                if code in applicable and row.get(code) in (None, "") and code not in already:
+                    gap("FEHLER", code, "von Conrad faktisch verlangt (Vorlage: empfohlen), leer", "")
+            if not unverified:
+                for code in self.cats[group]["recommended"]:
+                    if row.get(code) in (None, "") and code not in _CORE and code not in self.require_extra:
+                        gap("INFO", code, "empfohlen, leer", "")
         # Werte aller Listen-Felder gegen die Liste prüfen (Sicherheitsnetz)
         for code, v in list(row.items()):
             if code in self.lists and v not in (None, "") and code != "category" and v not in self.lists[code]:
@@ -387,7 +517,9 @@ def write_csv(rows: list, spec: dict, cfg: dict, path: str) -> int:
         cols = attrs
     else:
         filled = {c for r in rows for c, v in r.items() if v not in (None, "")}
-        req = {c for r in rows for c in spec["categories"].get(r.get("category"), {}).get("required", [])}
+        reqs = [set(d["required"]) for d in spec["categories"].values()]
+        default = set.intersection(*reqs) if reqs else set()
+        req = {c for r in rows for c in spec["categories"].get(r.get("category"), {"required": default})["required"]}
         cols = [c for c in attrs if c in filled or c in req]
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as f:
