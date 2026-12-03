@@ -144,9 +144,13 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
     attributes: dict = {}
     categories: dict = {}
     codes: dict = {}
+    # Aussortierte Sammelkategorien ("Do Not Use…") weglassen; gleiche Pfade mehrfach → Code anhängen
+    leaves = [h for h in leaves if not path_of(h["code"])[0]["label"].startswith("Do Not Use")]
     for h in leaves:
         pth = path_of(h["code"])
         group = "/".join(x["label"] for x in pth)
+        if group in codes:
+            group = f"{group} [{h['code']}]"
         codes[group] = h["code"]
         eff: dict = {}                     # attribut-code → (tiefe, stufe) – tiefere Definition gewinnt
         if need_per_leaf:
@@ -172,9 +176,10 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
     # ── VL11: Wertelisten ────────────────────────────────────────────────────
     vl = parse_value_lists(client.get_json("/api/values_lists"))
     lists = {}
+    used = {c for d in categories.values() for k in ("required", "recommended") for c in d[k]}
     for code, a in attributes.items():
         lc = a.pop("list", "")
-        if lc and lc in vl:
+        if lc and lc in vl and code in used:     # Listen nur für Pflicht-/empfohlene Attribute (Größe)
             lists[code] = vl[lc]
         a["n_values"] = len(lists.get(code, []))
     p(f"VL11: {len(vl)} Wertelisten, {len(lists)} davon an Attribute gebunden")

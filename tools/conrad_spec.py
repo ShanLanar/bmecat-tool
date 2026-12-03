@@ -48,7 +48,7 @@ def main():
     if args.api:
         from lib.mirakl_api import MiraklClient
         from lib.conrad_spec_api import build_spec
-        client = MiraklClient(_cfg.CONNECTIONS.get("conrad_mirakl", {}))
+        client = MiraklClient(_cfg.CONNECTIONS.get("conrad_mirakl", {}), timeout=600)
         new = build_spec(client, progress_cb=lambda m, **k: print("  " + m),
                          per_hierarchy=args.per_hierarchy, limit=args.limit)
         spec = new if spec is None else cs.merge_specs(spec, new)
