@@ -620,7 +620,7 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
     from lib import conrad_spec as cs, conrad_export as ce, channel_mapping as cm
     spec_path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_spec.json")
     if not os.path.exists(spec_path):
-        raise ValueError("channels/conrad_spec.json fehlt – zuerst 'py tools\\conrad_spec.py <Vorlage>.xlsx' ausführen.")
+        raise ValueError("channels/conrad_spec.json fehlt – zuerst 'py tools\\conrad_spec.py --api' ausführen.")
     spec = cs.load_spec(spec_path)
     cfg = dict(prof.get("conrad") or {})
     cfg["feature_map"] = ce.load_feature_map(_cfg.BASE_DIR)
@@ -628,18 +628,39 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         cfg.setdefault("image_base", prof["mime_root"])
     maps = cm.load_category_mappings(_cfg.BASE_DIR)
     emaps = cm.load_eclass_mappings(_cfg.BASE_DIR)
-    if not maps and not emaps:
+    if not maps and not emaps and (cfg.get("automap") or "on").lower() == "off":
         p("Kein Kanal-Mapping (channels/channel_category_mapping.csv) gefunden – alle Artikel ohne Produktgruppe.",
           tag="warn")
 
+    # Automatik: eigene Kategorien ohne manuelles Mapping per Textvergleich einer Conrad-Gruppe zuordnen
+    mode = (cfg.get("automap") or ce.DEFAULTS["automap"]).lower()
+    auto: dict = {}
+    if mode != "off":
+        from lib import conrad_automap as am
+        manual = {k: v.get("mirakl_conrad", "") for k, v in maps.items() if v.get("mirakl_conrad")}
+        manual.update({"ECLASS:" + k: v.get("mirakl_conrad", "") for k, v in emaps.items() if v.get("mirakl_conrad")})
+        auto = am.automap(arts, spec, _cfg.BASE_DIR, manual, p)
+        am.write_report(auto, os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv"))
+        p("  Prüfbericht Zuordnung: channels\\conrad_auto_mapping.csv (Eintrag in channel_category_mapping.csv "
+          "überstimmt die Automatik)", tag="dim")
+        ok_status = ("SICHER",) if mode == "sure" else ("SICHER", "PRÜFEN")
+        auto = {k.upper(): v["group"] for k, v in auto.items() if v["status"] in ok_status and v["group"]}
+
     def category_for(art: dict) -> str:
-        for code, _name in reversed(art.get("kk_path") or []):          # Blatt zuerst, dann aufwärts
+        path = art.get("kk_path") or []
+        for code, _name in reversed(path):                              # Blatt zuerst, dann aufwärts
             c = cm.get_channel_category(maps, code, "mirakl_conrad")
             if c:
                 return c
         grp = (art.get("reference_feature_group_id") or "").strip()
         if grp:
-            return cm.get_channel_category_by_eclass(emaps, grp, "mirakl_conrad")
+            c = cm.get_channel_category_by_eclass(emaps, grp, "mirakl_conrad")
+            if c:
+                return c
+        if path and path[-1][0].upper() in auto:
+            return auto[path[-1][0].upper()]
+        if not path and grp and ("ECLASS:" + grp).upper() in auto:
+            return auto[("ECLASS:" + grp).upper()]
         return ""
 
     res = ce.convert_all(arts, spec, cfg, category_for, lambda a: _aid(a, prof), p)

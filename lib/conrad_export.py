@@ -35,6 +35,7 @@ DEFAULTS = {
     "block_on_gaps":  True,          # Artikel mit Pflichtfeld-Lücke nicht exportieren
     "all_columns":    False,         # False: nur benötigte/gefüllte Spalten, True: alle Spalten der Vorlage
     "image_base":     "",            # Basis-URL für Bilddateinamen (sonst Profil-mime_root)
+    "automap":        "on",          # Kategorie → Conrad-Gruppe automatisch: on = sicher+prüfen | sure = nur sichere | off
     "unknown_group":  "standard",    # Produktgruppe nicht in der Spezifikation: standard = die 15 gemeinsamen
                                      # Pflichtfelder prüfen (nicht verifiziert) | gap = Artikel nicht exportieren
     # Felder, die laut Vorlage nur "empfohlen" sind, die Conrad aber faktisch verlangt (Ablehnungen im
