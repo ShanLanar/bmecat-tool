@@ -13,6 +13,7 @@
 # Manuelle Einträge in channel_category_mapping.csv haben immer Vorrang und werden nie überschrieben.
 
 import csv
+import html
 import math
 import os
 import re
@@ -21,6 +22,11 @@ from collections import Counter, defaultdict
 _STOP = {"und", "fur", "mit", "von", "der", "die", "das", "den", "dem", "ein", "eine", "im", "in", "zu", "zum",
          "zur", "aus", "auf", "an", "bei", "als", "oder", "sonstige", "sonstiges", "sonstig", "diverse",
          "div", "inkl", "ca", "stuck", "stk", "set", "st", "x", "cm", "mm", "m", "ml", "g", "kg", "l", "pcs"}
+
+
+def _clean(s: str) -> str:
+    """HTML-Entities (&amp; …) auflösen, Whitespace glätten."""
+    return re.sub(r"\s+", " ", html.unescape(s or "")).strip()
 
 
 def _fold(s: str) -> str:
@@ -86,15 +92,28 @@ class Matcher:
         self.leaf_tokens = [set(_stem(t) for t in tokens(re.sub(r"\s*\[[^\]]*\]$", "", g).split("/")[-1]))
                             for g in self.groups]
 
-    def query(self, parts: list, top: int = 5) -> list:
-        """[(gruppe, score)] absteigend."""
+    def _cos(self, parts: list, qidf: dict) -> dict:
         q = _vector(parts)
-        w = {k: v * self.idf.get(k, 0.0) for k, v in q.items() if k in self.idf}
+        w = {k: v * self.idf.get(k, 0.0) * qidf.get(k, 1.0) for k, v in q.items() if k in self.idf}
+        w = {k: x for k, x in w.items() if x > 0.02}
         norm = math.sqrt(sum(x * x for x in w.values())) or 1.0
         scores: dict = defaultdict(float)
         for k, x in w.items():
             for i in self.index[k]:
                 scores[i] += (x / norm) * self.docs[i][k]
+        return scores
+
+    def query(self, parts: list, titles: list = None, qidf: dict = None, top: int = 10) -> list:
+        """parts = Pfadnamen [(text, gewicht)], titles = Artikeltitel [text]; qidf = Gewicht je Merkmal (generische Wörter klein).
+        Ergebnis [(gruppe, score)] absteigend."""
+        qidf = qidf or {}
+        sp = self._cos(parts, qidf) if parts else {}
+        st = self._cos([(t, 1.0) for t in (titles or [])], qidf) if titles else {}
+        scores = defaultdict(float)
+        for i, v in sp.items():
+            scores[i] += v
+        for i, v in st.items():
+            scores[i] += 0.55 * v if parts else v
         qtok = {_stem(t) for text, wt in parts if wt >= 2 for t in tokens(text)}
         for i in list(scores):
             if qtok & self.leaf_tokens[i]:            # Blattname enthält ein Hauptwort der Kategorie
@@ -124,7 +143,7 @@ def collect_categories(arts: list, eclass_names: dict = None, max_titles: int = 
         path = a.get("kk_path") or []
         if path:
             code = path[-1][0]
-            names = [n for _c, n in path]
+            names = [_clean(n) for _c, n in path]
         else:
             ec = (a.get("reference_feature_group_id") or "").strip()
             if not ec:
@@ -136,13 +155,16 @@ def collect_categories(arts: list, eclass_names: dict = None, max_titles: int = 
         if ec:
             c["eclass"][ec] += 1
         if len(c["titles"]) < max_titles:
-            t = (a.get("description_short") or "").strip()
+            t = _clean(a.get("description_short") or "")
             if t:
                 c["titles"].append(t)
     return cats
 
 
-def suggest_for(matcher: Matcher, cat: dict, eclass_names: dict = None) -> list:
+_JUNK = re.compile(r"ohne zuordnung|nicht zugeordnet|restposten|sonderposten|auslauf|^sonstige", re.I)
+
+
+def suggest_for(matcher: Matcher, cat: dict, eclass_names: dict = None, qidf: dict = None) -> list:
     parts = []
     names = cat["names"]
     for i, n in enumerate(names):
@@ -152,11 +174,84 @@ def suggest_for(matcher: Matcher, cat: dict, eclass_names: dict = None) -> list:
             nm = eclass_names.get(ec.upper())
             if nm:
                 parts.append((nm, 2.0))
-    titles = cat["titles"]
-    if titles:
-        wt = 2.0 / math.sqrt(len(titles))
-        parts.extend((t, wt) for t in titles)
-    return matcher.query(parts) if parts else []
+    return matcher.query(parts, cat["titles"], qidf) if (parts or cat["titles"]) else []
+
+
+def _query_idf(todo: dict) -> dict:
+    """Gewicht je Merkmal: kommt es in vielen eigenen Kategorien vor (z. B. 'din', 'stahl', 'mm'), zählt es wenig."""
+    n = max(len(todo), 2)
+    df: Counter = Counter()
+    for c in todo.values():
+        feats = set(_vector([(x, 1.0) for x in c["names"]] + [(t, 1.0) for t in c["titles"]]))
+        df.update(feats)
+    top = math.log(n + 1)
+    return {k: max(0.05, math.log((n + 1) / (v + 1)) / top) for k, v in df.items()}
+
+
+def _prefix(group: str, depth: int) -> str:
+    return "/".join(re.sub(r"\s*\[[^\]]*\]$", "", group).split("/")[:depth])
+
+
+def _segment_pass(out: dict, todo: dict, margin: float) -> int:
+    """Geschwister-Abstimmung: Kategorien unter demselben Elternknoten landen meist im selben Conrad-Bereich.
+    Bonus für Kandidaten im Bereich, in dem die sicheren Geschwister gelandet sind."""
+    changed = 0
+    sure = {k: v for k, v in out.items() if v["status"] == "SICHER"}
+    for k, v in out.items():
+        names = todo[k]["names"]
+        if len(names) < 2 or not v["cands"]:
+            continue
+        bonus = defaultdict(float)
+        for depth in range(len(names) - 1, 0, -1):               # nächster Elternknoten zuerst
+            pre = names[:depth]
+            sib = [x for kk, x in sure.items() if kk != k and todo[kk]["names"][:depth] == pre]
+            if len(sib) < 3:
+                continue
+            l2, l1 = Counter(_prefix(x["group"], 2) for x in sib), Counter(_prefix(x["group"], 1) for x in sib)
+            for g, _s in v["cands"]:
+                bonus[g] = max(bonus[g], 0.12 * l2[_prefix(g, 2)] / len(sib) + 0.06 * l1[_prefix(g, 1)] / len(sib))
+            break
+        if not bonus:
+            continue
+        re_ = sorted(((s + bonus[g], g) for g, s in v["cands"]), reverse=True)
+        res = [(g, round(s, 3)) for s, g in re_]
+        st = classify(res, margin=margin)
+        if res[0][0] != v["group"] or st != v["status"]:
+            changed += 1
+        v.update(group=res[0][0] if st != "KEIN TREFFER" else "", score=res[0][1], status=st,
+                 alternatives=res[1:4], cands=res)
+    return changed
+
+
+def automap(arts: list, spec: dict, base_dir: str, manual: dict, progress_cb=None) -> dict:
+    """
+    Liefert {schlüssel: {"group", "score", "status", "alternatives", "count", "names"}} für alle Kategorien
+    ohne manuelle Zuordnung. manual = {schlüssel_upper: gruppe} (nicht-leere Einträge des Mappings).
+    """
+    p = progress_cb or (lambda m, **kw: None)
+    cats = collect_categories(arts)
+    todo = {k: c for k, c in cats.items() if not manual.get(k.upper())}
+    ecl = load_eclass_names(base_dir, {e for c in todo.values() for e in c["eclass"]})
+    matcher = Matcher(spec)
+    qidf = _query_idf(todo)
+    out = {}
+    for k, c in todo.items():
+        label = " / ".join(c["names"])
+        if _JUNK.search(c["names"][-1] if c["names"] else "") or "ohne zuordnung" in label.lower():
+            res, st = [], "KEIN TREFFER"
+        else:
+            res = suggest_for(matcher, c, ecl, qidf)
+            st = classify(res)
+        out[k] = {"group": res[0][0] if res and st != "KEIN TREFFER" else "", "score": res[0][1] if res else 0.0,
+                  "status": st, "alternatives": res[1:4], "count": c["count"], "cands": res,
+                  "names": label or ("ECLASS " + ", ".join(e for e, _ in c["eclass"].most_common(2)))}
+    ch = _segment_pass(out, todo, 0.06)
+    p(f"Automatik: {len(cats)} Kategorien, {len(cats) - len(todo)} manuell zugeordnet, {len(todo)} automatisch "
+      f"({sum(1 for v in out.values() if v['status'] == 'SICHER')} sicher, "
+      f"{sum(1 for v in out.values() if v['status'] == 'PRÜFEN')} prüfen, "
+      f"{sum(1 for v in out.values() if v['status'] == 'KEIN TREFFER')} ohne Treffer; "
+      f"{ch} per Geschwister-Abgleich korrigiert)")
+    return out
 
 
 def load_eclass_names(base_dir: str, wanted: set) -> dict:
@@ -171,30 +266,6 @@ def load_eclass_names(base_dir: str, wanted: set) -> dict:
             c = (row.get("code") or "").upper()
             if c in want and c not in out:
                 out[c] = row.get("name_de") or ""
-    return out
-
-
-def automap(arts: list, spec: dict, base_dir: str, manual: dict, progress_cb=None) -> dict:
-    """
-    Liefert {schlüssel: {"group", "score", "status", "alternatives", "count", "names"}} für alle Kategorien
-    ohne manuelle Zuordnung. manual = {schlüssel_upper: gruppe} (nicht-leere Einträge des Mappings).
-    """
-    p = progress_cb or (lambda m, **kw: None)
-    cats = collect_categories(arts)
-    todo = {k: c for k, c in cats.items() if not manual.get(k.upper())}
-    ecl = load_eclass_names(base_dir, {e for c in todo.values() for e in c["eclass"]})
-    matcher = Matcher(spec)
-    out = {}
-    for k, c in todo.items():
-        res = suggest_for(matcher, c, ecl)
-        st = classify(res)
-        out[k] = {"group": res[0][0] if res and st != "KEIN TREFFER" else "", "score": res[0][1] if res else 0.0,
-                  "status": st, "alternatives": res[1:4], "count": c["count"],
-                  "names": " / ".join(c["names"]) or ("ECLASS " + ", ".join(e for e, _ in c["eclass"].most_common(2)))}
-    p(f"Automatik: {len(cats)} Kategorien, {len(cats) - len(todo)} manuell zugeordnet, {len(todo)} automatisch "
-      f"({sum(1 for v in out.values() if v['status'] == 'SICHER')} sicher, "
-      f"{sum(1 for v in out.values() if v['status'] == 'PRÜFEN')} prüfen, "
-      f"{sum(1 for v in out.values() if v['status'] == 'KEIN TREFFER')} ohne Treffer)")
     return out
 
 
