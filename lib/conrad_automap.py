@@ -65,6 +65,11 @@ def _vector(parts: list) -> Counter:
     return v
 
 
+# Nebenartikel-Wörter im Conrad-Blattnamen: "Serviettenhalter" ist nicht "Servietten". Kommt das Wort in unseren
+# Kategorie-/Titel-/Schlagwort-Texten nicht vor, wird der Treffer abgewertet.
+_ACC = ("zubehor", "ersatzteil", "halter", "adapter", "spender", "hulle", "stander", "gehause", "reiniger", "aufsatz")
+
+
 class Matcher:
     def __init__(self, spec: dict):
         self.groups = list(spec.get("categories", {}))
@@ -89,6 +94,8 @@ class Matcher:
             self.docs.append(w)
             for k in w:
                 self.index[k].append(i)
+        self.leaf_acc = [{a for a in _ACC if a in _fold(re.sub(r"\s*\[[^\]]*\]$", "", g).split("/")[-1])}
+                         for g in self.groups]
         self.leaf_tokens = [set(_stem(t) for t in tokens(re.sub(r"\s*\[[^\]]*\]$", "", g).split("/")[-1]))
                             for g in self.groups]
 
@@ -103,21 +110,30 @@ class Matcher:
                 scores[i] += (x / norm) * self.docs[i][k]
         return scores
 
-    def query(self, parts: list, titles: list = None, qidf: dict = None, top: int = 10) -> list:
+    def query(self, parts: list, titles: list = None, qidf: dict = None, top: int = 10, keywords: list = None,
+              evidence: str = "") -> list:
         """parts = Pfadnamen [(text, gewicht)], titles = Artikeltitel [text]; qidf = Gewicht je Merkmal (generische Wörter klein).
         Ergebnis [(gruppe, score)] absteigend."""
         qidf = qidf or {}
         sp = self._cos(parts, qidf) if parts else {}
         st = self._cos([(t, 1.0) for t in (titles or [])], qidf) if titles else {}
+        sk = self._cos(keywords, qidf) if keywords else {}
         scores = defaultdict(float)
         for i, v in sp.items():
             scores[i] += v
         for i, v in st.items():
             scores[i] += 0.4 * v if parts else v
+        for i, v in sk.items():                        # Schlagwörter des Lieferanten: kuratierte Suchbegriffe, verlässlich
+            scores[i] += 0.6 * v
         qtok = {_stem(t) for text, wt in parts if wt >= 2 for t in tokens(text)}
         for i in list(scores):
             if qtok & self.leaf_tokens[i]:            # Blattname enthält ein Hauptwort der Kategorie
                 scores[i] += 0.08
+        if evidence:
+            ev = _fold(evidence)
+            for i in list(scores):
+                if self.leaf_acc[i] and not any(a in ev for a in self.leaf_acc[i]):
+                    scores[i] *= 0.6
         best = sorted(scores.items(), key=lambda kv: -kv[1])[:top]
         return [(self.groups[i], round(s, 3)) for i, s in best]
 
@@ -149,8 +165,13 @@ def collect_categories(arts: list, eclass_names: dict = None, max_titles: int = 
             if not ec:
                 continue
             code, names = "ECLASS:" + ec, []
-        c = cats.setdefault(code, {"code": code, "names": names, "titles": [], "eclass": Counter(), "count": 0})
+        c = cats.setdefault(code, {"code": code, "names": names, "titles": [], "eclass": Counter(), "count": 0,
+                                   "kw": Counter()})
         c["count"] += 1
+        for kw in a.get("keywords") or []:
+            kw = _clean(kw)
+            if len(kw) >= 4 and sum(ch.isalpha() for ch in kw) >= 0.6 * len(kw):     # keine EAN/Codes
+                c["kw"][kw] += 1
         ec = (a.get("reference_feature_group_id") or "").strip()
         if ec:
             c["eclass"][ec] += 1
@@ -159,6 +180,23 @@ def collect_categories(arts: list, eclass_names: dict = None, max_titles: int = 
             if t:
                 c["titles"].append(t)
     return cats
+
+
+def _same_word(a: str, b: str) -> bool:
+    """Gleiches Wort oder Wortanfang/-ende einer Zusammensetzung ('karte' ~ 'grußkarte'), nicht irgendein Teilstück."""
+    if a == b:
+        return True
+    return len(a) >= 5 and len(b) >= 5 and (b.startswith(a) or b.endswith(a) or a.startswith(b) or a.endswith(b))
+
+
+def _anchored(cat: dict, group: str) -> bool:
+    """Gibt es ein echtes Wort aus unseren Kategorienamen/Hauptschlagwörtern im Pfad der Conrad-Gruppe (Blatt + 2 Obere)?"""
+    q = {_stem(t) for n in cat["names"] for t in tokens(n)}
+    for k, _n in (cat.get("kw") or Counter()).most_common(8):
+        q |= {_stem(t) for t in tokens(k)}
+    labels = re.sub(r"\s*\[[^\]]*\]$", "", group).split("/")[-3:]
+    g = {_stem(t) for lab in labels for t in tokens(lab)}
+    return any(_same_word(a, b) for a in q for b in g)
 
 
 _JUNK = re.compile(r"ohne zuordnung|nicht zugeordnet|restposten|sonderposten|auslauf|^sonstige", re.I)
@@ -174,7 +212,13 @@ def suggest_for(matcher: Matcher, cat: dict, eclass_names: dict = None, qidf: di
             nm = eclass_names.get(ec.upper())
             if nm:
                 parts.append((nm, 2.0))
-    return matcher.query(parts, cat["titles"], qidf) if (parts or cat["titles"]) else []
+    kws = []
+    if cat.get("kw"):
+        top = cat["kw"].most_common(30)
+        mx = top[0][1]
+        kws = [(k, n / mx) for k, n in top]
+    ev = " ".join([x for x, _w in parts] + cat["titles"] + [k for k, _n in kws])
+    return matcher.query(parts, cat["titles"], qidf, keywords=kws, evidence=ev) if (parts or cat["titles"] or kws) else []
 
 
 def _query_idf(todo: dict) -> dict:
@@ -182,7 +226,8 @@ def _query_idf(todo: dict) -> dict:
     n = max(len(todo), 2)
     df: Counter = Counter()
     for c in todo.values():
-        feats = set(_vector([(x, 1.0) for x in c["names"]] + [(t, 1.0) for t in c["titles"]]))
+        feats = set(_vector([(x, 1.0) for x in c["names"]] + [(t, 1.0) for t in c["titles"]]
+                            + [(k, 1.0) for k in c.get("kw", {})]))
         df.update(feats)
     top = math.log(n + 1)
     return {k: max(0.05, math.log((n + 1) / (v + 1)) / top) for k, v in df.items()}
@@ -242,6 +287,8 @@ def automap(arts: list, spec: dict, base_dir: str, manual: dict, progress_cb=Non
         else:
             res = suggest_for(matcher, c, ecl, qidf)
             st = classify(res)
+            if st == "SICHER" and not _anchored(c, res[0][0]):
+                st = "PRÜFEN"                          # kein gemeinsames echtes Wort → nie automatisch sicher
         out[k] = {"group": res[0][0] if res and st != "KEIN TREFFER" else "", "score": res[0][1] if res else 0.0,
                   "status": st, "alternatives": res[0:3] if st == "KEIN TREFFER" else res[1:4], "count": c["count"],
                   "cands": res, "examples": c["titles"][:3],
