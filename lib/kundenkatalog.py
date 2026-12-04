@@ -765,9 +765,35 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
             "excluded": len(res["excluded"])}
 
 
+def render_kaufland(prof: dict, arts: list, tree, out_path: str, p: Callable) -> dict:
+    """Kaufland: Prüfung gegen die Produktdaten-Guideline (Probelauf, keine Importdatei). Schreibt Zusammenfassung + Lückenbericht."""
+    import csv as _csv
+    from lib import kaufland_rules as kr
+    res = kr.run(arts, lambda a: _aid(a, prof), prof.get("mime_root") or "", p)
+    with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
+        w = _csv.writer(f, delimiter=";")
+        w.writerow(["stufe", "regel", "artikel", "anteil_prozent"])
+        order = {"FEHLER": 0, "WARNUNG": 1, "INFO": 2}
+        for (lvl, rule), n in sorted(res["per_rule"].items(), key=lambda kv: (order.get(kv[0][0], 9), -kv[1])):
+            w.writerow([lvl, rule, n, round(n * 100 / max(res["total"], 1), 1)])
+    rep_path = out_path[:-4] + "_luecken.csv"
+    from lib.portal_maps import open_report
+    f, rep_path = open_report(rep_path)
+    with f:
+        w = _csv.writer(f, delimiter=";")
+        w.writerow(["artikel", "ean", "stufe", "regel", "detail"])
+        w.writerows(res["rows"])
+    for (lvl, rule), n in sorted(res["per_rule"].items(), key=lambda kv: -kv[1])[:10]:
+        if lvl != "INFO":
+            p(f"    {n:>6}  {lvl}: {rule}", tag="warn" if lvl == "FEHLER" else "dim")
+    p(f"  Zusammenfassung: {os.path.basename(out_path)}, Einzelheiten: {os.path.basename(rep_path)}", tag="dim")
+    return {"articles": res["total"], "groups": 0, "mapped": res["ok"], "tree": None, "excluded": res["err"]}
+
+
 RENDERERS = {
     "bmecat12": ("BMEcat 1.2 (XML)", ".xml", render_bmecat12),
     "conrad":   ("Conrad / Mirakl (CSV)", ".csv", render_conrad),
+    "kaufland": ("Kaufland – Prüfung (CSV)", ".csv", render_kaufland),
 }
 
 
@@ -820,7 +846,7 @@ def generate(prof: dict, progress_cb: Callable = None, file_progress_cb: Callabl
     label, ext, renderer = RENDERERS[fmt]
     p(f"Kundenkatalog '{prof.get('name')}' ({label}) …")
 
-    probe = bool(prof.get("probelauf")) and fmt == "conrad"
+    probe = bool(prof.get("probelauf")) and fmt in ("conrad", "kaufland")
     if probe:
         prices = probe_prices(_cfg.DB_PATH, prof, p)
     else:

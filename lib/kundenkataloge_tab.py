@@ -52,7 +52,7 @@ _FLAGS = [("include_features", "Merkmale"), ("include_mimes", "Bilder/MIME"),
           ("include_keywords", "Keywords"), ("include_udx", "UDX"),
           ("postprocess", "Shop-Postprocessing (Blacklist, Offline, Regeln)"),
           ("use_obs", "OBS-Rückgriff (aus = Artikel ohne DB-Treffer verwerfen)"),
-          ("probelauf", "Probelauf Conrad (ohne Preisliste, nur Auswertung)")]
+          ("probelauf", "Probelauf Conrad/Kaufland (ohne Preisliste, nur Auswertung)")]
 
 
 class KundenkatalogeTab:
@@ -278,7 +278,7 @@ class KundenkatalogeTab:
         prof = self._save(quiet=True)
         if not prof:
             return
-        if not prof.get("price_lists") and not (prof.get("probelauf") and prof.get("format") == "conrad"):
+        if not prof.get("price_lists") and not (prof.get("probelauf") and prof.get("format") in ("conrad", "kaufland")):
             messagebox.showwarning("PL-Nummer fehlt", "Bitte mindestens eine Preislisten-Nummer eintragen.",
                                    parent=self._parent)
             return

@@ -85,14 +85,18 @@ def main():
         lines.append(f"     Beispiel-Kategorie: {({k: v for k, v in rows[0].items() if not isinstance(v, (list, dict))})}")
     if cid:
         call("03_category_detail", f"/categories/{cid}")
-        for i, emb in enumerate(("required_attributes", "optional_attributes", "required_attributes,optional_attributes"), 4):
-            d = call(f"0{i}_category_embedded", f"/categories/{cid}", {"embedded": emb})
+        for i, emb in enumerate((["required_attributes", "optional_attributes"],
+                                 ["required_attributes", "optional_attributes", "conditional_attributes"]), 4):
+            d = call(f"0{i}_category_attribute", f"/categories/{cid}", {"embedded": emb})
             if isinstance(d, dict):
-                lines.append("     embedded=" + emb + " → Schlüssel: " + ", ".join(
-                    f"{k}({len(v) if isinstance(v, list) else type(v).__name__})" for k, v in
-                    (_rows(d)[0] if _rows(d) and isinstance(_rows(d)[0], dict) else d).items()
-                    if isinstance(v, (list, dict)))[:300])
+                obj = d.get("data") if isinstance(d.get("data"), dict) else d
+                lines.append("     embedded=" + "+".join(emb) + " → " + ", ".join(
+                    f"{k}({len(v)})" for k, v in obj.items() if isinstance(v, list))[:300])
+                ra = obj.get("required_attributes") or []
+                lines.append("     Pflichtattribute: " + ", ".join(str(x.get("name")) for x in ra if isinstance(x, dict)))
+    call("06_info_storefront", "/info/storefront")
     call("07_attributes", "/attributes", {"limit": 20})
+    call("07b_shared_set_farbe", "/attributes/351/shared-set", {"locale": "de-DE", "q": "Braun", "limit": 10})
     call("08_units_angebote", "/units", {"limit": 5})
     orders = call("09_orders", "/orders", {"limit": 20})
     ol = _rows(orders)
@@ -100,8 +104,8 @@ def main():
         lines.append("     Auftragsstatus (erste Seite): " + str(dict(collections.Counter(
             str(o.get("status") or o.get("state")) for o in ol))))
     for i, ean in enumerate([a for a in sys.argv[1:] if a.isdigit()][:3], 1):
-        call(f"1{i}_product_by_ean", f"/products/ean/{ean}")
-        call(f"1{i}_products_filter_ean", "/products", {"ean": ean})
+        call(f"1{i}_product_data_status", f"/product-data/status/{ean}")
+        call(f"1{i}_product_by_ean", f"/products/ean/{ean}", {"embedded": ["category", "units"]})
 
     summary = "\n".join(lines)
     with open(os.path.join(out, "00_zusammenfassung.txt"), "w", encoding="utf-8") as f:

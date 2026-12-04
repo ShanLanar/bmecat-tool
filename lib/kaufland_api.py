@@ -45,19 +45,25 @@ class KauflandClient:
         msg = "\n".join((method, uri, body, str(ts)))
         return hmac.new(self.secret_key.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
+    # Abfragen per POST, die nichts verändern (Kategorie-Vorschlag): ohne allow_write erlaubt
+    READ_ONLY_POST = ("/categories/decide",)
+
     def _request(self, method: str, path: str, params: dict = None, body: str = ""):
-        if method != "GET" and not self.allow_write:
+        if method != "GET" and not self.allow_write and not (
+                method == "POST" and path.rstrip("/") in self.READ_ONLY_POST):
             raise KauflandError("Schreibzugriff auf Kaufland ist gesperrt (allow_write aus). Es wurde nichts übertragen.")
         q = {k: v for k, v in (params or {}).items() if v not in (None, "")}
         q.setdefault("storefront", self.storefront)
         uri = self.base + (path if path.startswith("/") else "/" + path)
-        uri += ("&" if "?" in uri else "?") + urllib.parse.urlencode(q)
+        uri += ("&" if "?" in uri else "?") + urllib.parse.urlencode(q, doseq=True)   # Listen → wiederholte Parameter (embedded=…&embedded=…)
         last = None
         for attempt in range(self.retries + 1):
             ts = int(time.time())
             hdrs = {"Shop-Client-Key": self.client_key, "Shop-Timestamp": str(ts),
                     "Shop-Signature": self._sign(method, uri, body, ts), "Accept": "application/json",
-                    "User-Agent": "bmecat-tool/1.0"}
+                    "User-Agent": "Inhouse_development"}      # laut Kaufland-Doku für eigene Anbindungen
+            if body:
+                hdrs["Content-Type"] = "application/json"
             req = urllib.request.Request(uri, data=body.encode("utf-8") if body else None, method=method, headers=hdrs)
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
@@ -92,6 +98,19 @@ class KauflandClient:
             return json.loads(text) if text.strip() else {}
         except ValueError:
             raise KauflandError(f"{path}: Antwort ist kein JSON ({text[:120]!r})", status, text[:500])
+
+    def decide_category(self, title: str, description: str = "", manufacturer: str = "", price_cents: int = 0) -> list:
+        """Kaufland schlägt Kategorien vor (POST /categories/decide/, ändert nichts): [{id_category, name, …}] wahrscheinlichste zuerst."""
+        item = {"title": title, "description": description or title}
+        if manufacturer:
+            item["manufacturer"] = manufacturer
+        body = json.dumps({"item": item, "price": int(price_cents)}, ensure_ascii=False, separators=(",", ":"))
+        status, _h, data = self._request("POST", "/categories/decide/", None, body)
+        text = data.decode("utf-8", "replace")
+        if status >= 400:
+            raise KauflandError(f"/categories/decide: HTTP {status} {text[:200]}", status, text[:500])
+        res = json.loads(text) if text.strip() else []
+        return res.get("data", res) if isinstance(res, dict) else res
 
     def pages(self, path: str, params: dict = None, limit: int = 100, max_items: int = 100000):
         """Alle Einträge einer paginierten Liste ({"data": [...]}) per offset/limit."""

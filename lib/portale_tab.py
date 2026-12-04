@@ -393,7 +393,8 @@ class PortaleTab:
             f, app, c, "kaufland",
             "Kaufland (Seller API). Verbindung: Konfiguration → kaufland_api (Client-Key + Secret-Key aus dem Seller-Portal, "
             "Shop-Einstellungen → API). Die Listen werden schon jetzt gepflegt; Konverter und Anbindung folgen.",
-            actions=[("Verbindung testen", self._kaufland_test)])
+            actions=[("Prüfung alle PIM-Artikel (Guideline)", self._kaufland_check),
+                     ("Verbindung testen", self._kaufland_test)])
 
         # Netto
         f = tk.Frame(self._nb, bg=c["BG"])
@@ -462,6 +463,39 @@ class PortaleTab:
                         f"{res['newly_required']} neue Pflichtfelder")
             self._conrad.set_status(msg, self._C["GREEN"])
         self._conrad.run_bg(work, done)
+
+    def _kaufland_check(self):
+        """Probelauf über alle aktiven PIM-Artikel: Verstöße gegen die Kaufland-Produktdaten-Guideline (ohne API, ohne Upload)."""
+        import config as _cfg
+        from lib import kundenkatalog as kk
+        name = "Kaufland Prüfung"
+        path = os.path.join(kk.profile_dir(_cfg.BASE_DIR), kk._safe_name(name) + ".json")
+        prof = kk.load_profile(path) if os.path.exists(path) else json.loads(json.dumps(kk.DEFAULT_PROFILE))
+        prof.update({"name": name, "catalog_id": prof.get("catalog_id") or "KAUFLAND_TEST", "format": "kaufland",
+                     "probelauf": True, "sources": "db"})
+        note = ("alle aktiven Artikel aller Lieferanten" if not (prof.get("suppliers") or "").strip()
+                else f"Lieferanten: {prof['suppliers']}")
+        if not messagebox.askyesno(
+                "Kaufland-Prüfung",
+                f"Prüfung über {note} aus der Artikel-DB gegen die Kaufland-Guideline (Titel, Beschreibung, Bilder, EAN, "
+                "Hersteller, Keywords). Es wird nichts hochgeladen.\n\nNur bestimmte Lieferanten: im Reiter "
+                "Kundenkataloge im Profil 'Kaufland Prüfung' das Feld 'Lieferanten' füllen.\n\nStarten?"):
+            return
+        from lib import kundenkatalog as _kk
+
+        def work(log):
+            return _kk.generate(prof, progress_cb=log)
+
+        def done(res, err):
+            if err:
+                self._kaufland.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("Kaufland-Prüfung", err)
+                return
+            self._kaufland.set_status(
+                f"✓ Prüfung fertig: {res.get('articles', 0)} Artikel, {res.get('mapped', 0)} ohne Fehler, "
+                f"{res.get('excluded', 0)} mit Fehler. Bericht im Archiv des Profils 'Kaufland Prüfung' "
+                "(Reiter Kundenkataloge → Archiv öffnen).", self._C["GREEN"])
+        self._kaufland.run_bg(work, done)
 
     def _kaufland_test(self):
         import config as _cfg
