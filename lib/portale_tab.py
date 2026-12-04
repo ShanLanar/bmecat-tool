@@ -7,6 +7,7 @@
 # Als Textliste im Format  alt;neu  (Semikolon, # = Kommentar). Gespeichert wird erst nach Prüfung.
 # Conrad hat zusätzlich Aktionen: Verbindung testen, Spezifikation von Conrad laden, Automatik-Vorschläge.
 
+import json
 import os
 import subprocess
 import threading
@@ -268,7 +269,8 @@ class PortaleTab:
             f, app, c, "conrad",
             "Conrad-Marktplatz (Mirakl). Die Listen gelten vor allen Automatiken (Gruppen-Automatik, eingebaute "
             "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
-            actions=[("Verbindung testen", self._conrad_test),
+            actions=[("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
+                     ("Verbindung testen", self._conrad_test),
                      ("Spezifikation von Conrad laden", self._conrad_spec),
                      ("Voreinstellungen exportieren (CSV)", self._conrad_presets),
                      ("Prüfbericht Gruppen-Zuordnung öffnen", self._conrad_report)])
@@ -340,6 +342,39 @@ class PortaleTab:
                 msg += (f"  –  Änderungen: {res['new_groups']} neue, {res['removed_groups']} entfallene Gruppen, "
                         f"{res['newly_required']} neue Pflichtfelder")
             self._conrad.set_status(msg, self._C["GREEN"])
+        self._conrad.run_bg(work, done)
+
+    def _conrad_autotest(self):
+        """Probelauf über ALLE aktiven PIM-Artikel (ohne Kundenliste/Preisliste): erzeugt die Automatik-Berichte."""
+        import config as _cfg
+        from lib import kundenkatalog as kk
+        name = "Conrad Automatik-Test"
+        path = os.path.join(kk.profile_dir(_cfg.BASE_DIR), kk._safe_name(name) + ".json")
+        prof = kk.load_profile(path) if os.path.exists(path) else json.loads(json.dumps(kk.DEFAULT_PROFILE))
+        prof.update({"name": name, "catalog_id": prof.get("catalog_id") or "CONRAD_TEST", "format": "conrad",
+                     "probelauf": True, "sources": "db"})
+        note = ("alle aktiven Artikel aller Lieferanten" if not (prof.get("suppliers") or "").strip()
+                else f"Lieferanten: {prof['suppliers']}")
+        if not messagebox.askyesno(
+                "Automatik testen",
+                f"Probelauf über {note} aus der Artikel-DB (Preis = Platzhalter, keine Importdatei).\n\n"
+                "Das kann bei vielen Artikeln einige Minuten dauern. Fortschritt im Hauptlog.\n"
+                "Nur bestimmte Lieferanten: im Reiter Kundenkataloge im Profil 'Conrad Automatik-Test' "
+                "das Feld 'Lieferanten' füllen.\n\nStarten?"):
+            return
+
+        def work(log):
+            return kk.generate(prof, progress_cb=log)
+
+        def done(res, err):
+            if err:
+                self._conrad.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("Automatik-Test", err)
+                return
+            self._conrad.set_status(
+                f"✓ Automatik-Test fertig: {res.get('articles', 0)} Artikel geprüft. Berichte in channels\\ "
+                "(conrad_auto_mapping / _merkmale / _werte). Im Reiter Kategorien/Merkmale/Merkmalwerte "
+                "'Neu laden' und 'Automatik-Vorschläge einfügen'.", self._C["GREEN"])
         self._conrad.run_bg(work, done)
 
     def _conrad_presets(self):
