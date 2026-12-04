@@ -30,7 +30,7 @@ def _clean(s: str) -> str:
 
 
 def _fold(s: str) -> str:
-    s = (s or "").lower()
+    s = (s or "").lower().replace("ø", " durchmesser ").replace("⌀", " durchmesser ")
     for a, b in (("ä", "a"), ("ö", "o"), ("ü", "u"), ("ß", "ss"), ("é", "e"), ("è", "e")):
         s = s.replace(a, b)
     return s
@@ -113,7 +113,7 @@ class Matcher:
         for i, v in sp.items():
             scores[i] += v
         for i, v in st.items():
-            scores[i] += 0.55 * v if parts else v
+            scores[i] += 0.4 * v if parts else v
         qtok = {_stem(t) for text, wt in parts if wt >= 2 for t in tokens(text)}
         for i in list(scores):
             if qtok & self.leaf_tokens[i]:            # Blattname enthält ein Hauptwort der Kategorie

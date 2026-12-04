@@ -62,10 +62,33 @@ def _applicable(spec: dict, group: str) -> set:
     return set(d.get("required", [])) | set(d.get("recommended", [])) | set(d.get("optional", []))
 
 
-def classify_feature(score: float, coverage: float) -> str:
-    if score < 0.4 or coverage < 0.3:
+def _tok(s: str) -> list:
+    return [_stem(t) for t in tokens(s)]
+
+
+def _same(a: str, b: str) -> bool:
+    return a == b or (len(a) >= 5 and len(b) >= 5 and (a in b or b in a))
+
+
+def overlap(ours: str, label: str) -> tuple:
+    """(c, r): c = Anteil unserer Wörter, die im Conrad-Etikett vorkommen; r = Anteil der Etikett-Wörter, die wir abdecken."""
+    q, l = _tok(ours), _tok(re.sub(r"\([^)]*\)", " ", label))      # Klammerzusätze "(metrisch)", "(FR)" zählen nicht
+    if not q or not l:
+        return 0.0, 0.0
+    c = sum(1 for t in q if any(_same(t, x) for x in l)) / len(q)
+    r = sum(1 for x in l if any(_same(t, x) for t in q)) / len(l)
+    return c, r
+
+
+_COUNTRY_ATTR = re.compile(r"\((?:nur\s+)?(?:fr|de|at|ch|it|nl|es|pl|cz|uk)\)", re.I)
+
+
+def classify_feature(score: float, coverage: float, c: float = 1.0, r: float = 1.0, label: str = "") -> str:
+    if score < 0.4 or coverage < 0.3 or c < 0.5 or r < 0.34:
         return "KEIN TREFFER"
-    return "SICHER" if score >= 0.6 and coverage >= 0.8 else "PRÜFEN"
+    if c == 1.0 and r >= 0.67 and score >= 0.6 and coverage >= 0.8 and not _COUNTRY_ATTR.search(label):
+        return "SICHER"                          # Länderspezifische Attribute "(FR)", "(nur DE)" nie automatisch sicher
+    return "PRÜFEN"
 
 
 def classify_value(score: float) -> str:
@@ -92,6 +115,11 @@ def collect(arts: list, category_for) -> dict:
                 s["groups"][grp] += 1
             s["values"][val] += 1
     return st
+
+
+def _core() -> set:
+    from lib import conrad_export as ce
+    return ce._CORE
 
 
 def map_features(spec: dict, stats: dict, builtin: dict, manual: dict, matcher: AttrMatcher) -> dict:
@@ -128,21 +156,30 @@ def map_features(spec: dict, stats: dict, builtin: dict, manual: dict, matcher: 
         cands = []
         for code, sc in matcher.query(s["name"]):
             cov = coverage(code)
-            cands.append((sc * (0.35 + 0.65 * cov), code, sc, cov))
+            c, r = overlap(s["name"], spec["attributes"][code].get("label", ""))
+            cands.append((sc * (0.35 + 0.65 * cov) * (0.4 + 0.6 * c) * (0.6 + 0.4 * r), code, sc, cov, c, r))
         cands.sort(reverse=True)
         if not cands:
             row.update(status="KEIN TREFFER", attr="", label="", score=0.0, coverage=0.0)
         else:
-            _w, code, sc, cov = cands[0]
+            _w, code, sc, cov, c, r = cands[0]
             lab = spec["attributes"][code]["label"]
             target = lab if label_n[_norm(lab)] == 1 else code        # Etikett mehrdeutig → exakter Code
-            row.update(status=classify_feature(sc, cov), attr=code, label=target, score=sc, coverage=round(cov, 2),
-                       alternatives=[(c, spec["attributes"][c]["label"], round(w, 3)) for w, c, _s, _c in cands[1:4]])
+            st = classify_feature(sc, cov, c, r, lab)
+            if st != "KEIN TREFFER" and code in _core():
+                st = "KERN"                                           # füllt der Konverter selbst (Marke, EAN, Inhalt …)
+            row.update(status=st, attr=code, label=target, score=sc, coverage=round(cov, 2),
+                       alternatives=[(x[1], spec["attributes"][x[1]]["label"], round(x[0], 3)) for x in cands[1:4]])
         out[key] = row
     return out
 
 
 # ── Werte ────────────────────────────────────────────────────────────────────
+
+def _nums(s: str) -> tuple:
+    s = re.sub(r"\d+\s*%", " ", s)                         # '100 %' ist keine Typzahl
+    return tuple(sorted(re.findall(r"\d+(?:[.,]\d+)?", s)))
+
 
 class ListMatcher:
     def __init__(self, values: list):
@@ -163,12 +200,15 @@ class ListMatcher:
         pre = [v for v, lf in zip(self.values, self.fold) if len(lf) >= 4 and f.startswith(lf)]
         if len(pre) == 1:                                        # "silberfarben" → "Silber"
             return pre[0], 0.9
+        nums = _nums(f)
         hits: Counter = Counter()
         for g in {f[j:j + 3] for j in range(max(1, len(f) - 2))}:
             for i in self.grams.get(g, ()):
                 hits[i] += 1
         best, bs = "", 0.0
         for i, _n in hits.most_common(25):
+            if _nums(self.fold[i]) != nums:                      # andere Zahlen (DIN 374 ≠ EN 374 … 90x140 ≠ 90x60) → kein Treffer
+                continue
             s = difflib.SequenceMatcher(None, f, self.fold[i]).ratio()
             if s > bs:
                 best, bs = self.values[i], s
@@ -212,6 +252,7 @@ def automap(arts: list, spec: dict, category_for, builtin: dict, manual_features
     vals = map_values(spec, stats, feats, manual_values)
     cnt = Counter(v["status"] for v in feats.values())
     p(f"Automatik Merkmale: {len(feats)} verschiedene Merkmale – {cnt['GLEICH']} gleicher Name, "
+      f"{cnt['KERN']} vom Konverter selbst befüllt, "
       f"{cnt['VORGABE']} voreingestellt/manuell, {cnt['SICHER']} sicher, {cnt['PRÜFEN']} prüfen, "
       f"{cnt['KEIN TREFFER']} ohne Treffer")
     cv = Counter(v["status"] for v in vals)
@@ -223,7 +264,7 @@ def automap(arts: list, spec: dict, category_for, builtin: dict, manual_features
 def write_reports(res: dict, base_dir: str):
     d = os.path.join(base_dir, "channels")
     os.makedirs(d, exist_ok=True)
-    order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2, "GLEICH": 3, "VORGABE": 4}
+    order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2, "KERN": 3, "GLEICH": 4, "VORGABE": 5}
     from lib.portal_maps import open_report
     paths = []
     f, pth = open_report(os.path.join(d, "conrad_auto_merkmale.csv"))
