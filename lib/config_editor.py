@@ -246,11 +246,20 @@ class ConfigEditor(tk.Toplevel):
         ("auth_prefix", "Header-Präfix (leer = nur Key)",   False),
     ]
 
+    KAUFLAND_FIELDS = [
+        ("host",        "Host (sellerapi.kaufland.com)", False),
+        ("client_key",  "Client-Key",                    False),
+        ("secret_key",  "Secret-Key",                    True),
+        ("storefront",  "Storefront (de)",               False),
+    ]
+
     def _conn_fields(self, conn_name: str, conn_cfg: dict) -> list:
         if conn_cfg.get("protocol") == "ebay-api":
             return [f for f in self.EBAY_FIELDS if f[0] in conn_cfg]
         if conn_cfg.get("protocol") == "mirakl-api":
             return self.MIRAKL_FIELDS
+        if conn_cfg.get("protocol") == "kaufland-api":
+            return self.KAUFLAND_FIELDS
         return self.CONN_FIELDS
 
     def _populate(self):

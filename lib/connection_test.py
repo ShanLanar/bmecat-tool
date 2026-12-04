@@ -144,6 +144,28 @@ def _test_mirakl(name: str, cfg: dict) -> TestResult:
         return TestResult(name, False, f"{type(e).__name__}: {e}")
 
 
+def _test_kaufland(name: str, cfg: dict) -> TestResult:
+    """Kaufland Seller API: Signatur/Key prüfen mit einer kleinen Kategorien-Abfrage (nur lesend)."""
+    import time
+    from lib.kaufland_api import KauflandClient, KauflandError
+    if not (cfg.get("client_key") or "").strip() or not (cfg.get("secret_key") or "").strip():
+        return TestResult(name, False, "nicht konfiguriert (Client-/Secret-Key leer) – übersprungen")
+    t0 = time.monotonic()
+    try:
+        c = KauflandClient(cfg, timeout=30, retries=1)
+        st, _h, body = c.get_raw("/categories", {"limit": 1})
+        ms = round((time.monotonic() - t0) * 1000)
+        if st in (401, 403):
+            return TestResult(name, False, f"{c.base} erreichbar, aber Zugang abgelehnt (HTTP {st}) – Keys/Signatur prüfen")
+        if st >= 400:
+            return TestResult(name, False, f"{c.base}: HTTP {st} {body[:120]!r}")
+        return TestResult(name, True, f"{c.base}: Zugang akzeptiert", ms)
+    except KauflandError as e:
+        return TestResult(name, False, str(e))
+    except Exception as e:
+        return TestResult(name, False, f"{type(e).__name__}: {e}")
+
+
 def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
     """Testet alle Verbindungen aus config.CONNECTIONS sequenziell."""
     from config import CONNECTIONS
@@ -161,6 +183,8 @@ def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
             r = _test_ebay(name, cfg)
         elif protocol == "mirakl-api":
             r = _test_mirakl(name, cfg)
+        elif protocol == "kaufland-api":
+            r = _test_kaufland(name, cfg)
         else:
             r = _test_ftp(name, cfg)
 

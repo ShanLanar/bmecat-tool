@@ -156,6 +156,16 @@ CONNECTIONS = {
         "auth_prefix": "",
         "allow_write": "false",       # true erst, wenn Uploads zu Conrad freigegeben sind (sonst nur lesen)
     },
+    # Kaufland-Marktplatz (Seller API): Spezifikation, Aufträge, spätere Anbindung. Zugang im Seller-Portal:
+    # Shop-Einstellungen → API (Client-Key + Secret-Key).
+    "kaufland_api": {
+        "host":        "sellerapi.kaufland.com",
+        "protocol":    "kaufland-api",
+        "client_key":  "",
+        "secret_key":  "",
+        "storefront":  "de",
+        "allow_write": "false",       # true erst, wenn Uploads zu Kaufland freigegeben sind (sonst nur lesen)
+    },
     "ebay_sandbox": {
         "host":          "api.sandbox.ebay.com",
         "protocol":      "ebay-api",
