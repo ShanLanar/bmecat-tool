@@ -166,8 +166,11 @@ def collect_categories(arts: list, eclass_names: dict = None, max_titles: int = 
                 continue
             code, names = "ECLASS:" + ec, []
         c = cats.setdefault(code, {"code": code, "names": names, "titles": [], "eclass": Counter(), "count": 0,
-                                   "kw": Counter()})
+                                   "kw": Counter(), "eans": []})
         c["count"] += 1
+        ean = re.sub(r"\D", "", a.get("ean") or "")
+        if len(ean) in (8, 12, 13, 14) and len(c["eans"]) < 40 and ean not in c["eans"]:
+            c["eans"].append(ean)
         for kw in a.get("keywords") or []:
             kw = _clean(kw)
             if len(kw) >= 4 and sum(ch.isalpha() for ch in kw) >= 0.6 * len(kw):     # keine EAN/Codes
@@ -324,11 +327,11 @@ def write_report(result: dict, path: str):
     with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["status", "artikel", "kategorie", "code", "conrad_gruppe", "score",
-                    "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3", "beispielartikel"])
+                    "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3", "beispielartikel", "quelle"])
         order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2}
         for k, v in sorted(result.items(), key=lambda kv: (order.get(kv[1]["status"], 9), -kv[1]["count"])):
             alt = list(v["alternatives"]) + [("", "")] * 3
             w.writerow([v["status"], v["count"], v["names"], k, v["group"], v["score"],
                         alt[0][0], alt[0][1], alt[1][0], alt[1][1], alt[2][0], alt[2][1],
-                        " | ".join(v.get("examples") or [])])
+                        " | ".join(v.get("examples") or []), v.get("quelle", "Textvergleich")])
     return path

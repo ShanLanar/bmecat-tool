@@ -78,6 +78,9 @@ def main():
     v = call("06_values_lists", "/api/values_lists")
     offers = call("07_offers", "/api/offers", {"max": 100})            # nur lesen: aktuell eingestellte Angebote
     orders = call("08_orders", "/api/orders", {"max": 20})             # nur lesen: Aufträge (Leserecht nötig)
+    eans = [a for a in sys.argv[1:] if a.isdigit()]
+    prods = call("09_products_by_ean", "/api/products",                # nur lesen: Conrad-Katalog per EAN (P31)
+                 {"product_references": ",".join(f"EAN|{e}" for e in eans)}) if eans else None
     # ── Auswertung der Antworten (klein, zum Hochladen) ──────────────────────
     import collections
     from lib.conrad_spec_api import parse_hierarchies, parse_attributes, parse_value_lists
@@ -116,6 +119,12 @@ def main():
                      f"{dict(collections.Counter(o.get('order_state') for o in olst if isinstance(o, dict)))}")
         if olst and isinstance(olst[0], dict):
             lines.append("     Felder eines Auftrags: " + ", ".join(sorted(olst[0])[:40]))
+    if isinstance(prods, dict):
+        pl = find_list(prods, "products")
+        lines.append(f"P31 (Produkte per EAN, {len(eans)} gefragt): {len(pl)} gefunden")
+        if pl and isinstance(pl[0], dict):
+            lines.append("     Felder eines Produkts: " + ", ".join(sorted(pl[0])[:40]))
+            lines.append("     Beispiel Kategorie-Felder: " + str({k: pl[0][k] for k in pl[0] if "categor" in k.lower()}))
     summary = "\n".join(lines)
     print("\n" + summary)
     with open(os.path.join(out, "00_zusammenfassung.txt"), "w", encoding="utf-8") as f:

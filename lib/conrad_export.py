@@ -36,6 +36,8 @@ DEFAULTS = {
     "all_columns":    False,         # False: nur benötigte/gefüllte Spalten, True: alle Spalten der Vorlage
     "image_base":     "",            # Basis-URL für Bilddateinamen (sonst Profil-mime_root)
     "automap":        "sure",        # Kategorie → Conrad-Gruppe automatisch: sure = nur sichere (Standard) | on = auch "prüfen" | off
+    "ean_lookup":     "on",          # unsichere Kategorien per EAN im Conrad-Katalog nachschlagen (nur lesend)
+    "ean_max_calls":  300,           # Abfragen je Lauf (je 50 EANs); Ergebnisse werden zwischengespeichert
     "unknown_group":  "standard",    # Produktgruppe nicht in der Spezifikation: standard = die 15 gemeinsamen
                                      # Pflichtfelder prüfen (nicht verifiziert) | gap = Artikel nicht exportieren
     # Felder, die laut Vorlage nur "empfohlen" sind, die Conrad aber faktisch verlangt (Ablehnungen im

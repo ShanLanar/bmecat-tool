@@ -644,6 +644,13 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         manual.update({k.upper(): v for k, v in cat_map.items()})
         manual.update({"ECLASS:" + k: v.get("mirakl_conrad", "") for k, v in emaps.items() if v.get("mirakl_conrad")})
         auto = am.automap(arts, spec, _cfg.BASE_DIR, manual, p)
+        if str(cfg.get("ean_lookup", ce.DEFAULTS["ean_lookup"])).lower() in ("on", "ja", "true", "1"):
+            try:
+                from lib import conrad_ean
+                conrad_ean.refine(auto, arts, spec, _cfg.BASE_DIR, _cfg.CONNECTIONS.get("conrad_mirakl", {}),
+                                  max_calls=int(cfg.get("ean_max_calls") or ce.DEFAULTS["ean_max_calls"]), progress_cb=p)
+            except Exception as exc:
+                p(f"Conrad-Katalog (EAN) übersprungen: {exc}", tag="warn")
         try:
             rp = am.write_report(auto, os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv"))
             p(f"  Prüfbericht Zuordnung: channels\\{os.path.basename(rp)}"
