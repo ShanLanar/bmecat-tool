@@ -272,6 +272,8 @@ class PortaleTab:
             actions=[("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
                      ("Verbindung testen", self._conrad_test),
                      ("Spezifikation von Conrad laden", self._conrad_spec),
+                     ("Prüfliste für Vertrieb (Excel)", self._conrad_review_export),
+                     ("Prüfliste importieren …", self._conrad_review_import),
                      ("Voreinstellungen exportieren (CSV)", self._conrad_presets),
                      ("Prüfbericht Gruppen-Zuordnung öffnen", self._conrad_report)])
 
@@ -376,6 +378,49 @@ class PortaleTab:
                 "(conrad_auto_mapping / _merkmale / _werte). Im Reiter Kategorien/Merkmale/Merkmalwerte "
                 "'Neu laden' und 'Automatik-Vorschläge einfügen'.", self._C["GREEN"])
         self._conrad.run_bg(work, done)
+
+    def _conrad_review_export(self):
+        import config as _cfg
+        from lib import portal_review as pr
+        try:
+            res = pr.export_review(_cfg.BASE_DIR)
+        except Exception as exc:
+            messagebox.showerror("Prüfliste", str(exc))
+            return
+        self._conrad.set_status(
+            f"✓ Prüfliste erzeugt: {res['rows']} Kategorien ({res['articles']} Artikel, von {res['unsure_total']} "
+            f"unsicheren) – {res['path']}", self._C["GREEN"])
+        self._open_file(res["path"])
+
+    def _conrad_review_import(self):
+        from tkinter import filedialog
+        import config as _cfg
+        from lib import portal_review as pr
+        path = filedialog.askopenfilename(title="Ausgefüllte Prüfliste wählen",
+                                          filetypes=[("Excel", "*.xlsx"), ("Alle Dateien", "*.*")])
+        if not path:
+            return
+        try:
+            res = pr.import_review(_cfg.BASE_DIR, path)
+        except Exception as exc:
+            messagebox.showerror("Prüfliste", str(exc))
+            return
+        msg = (f"{len(res['lines'])} Entscheidungen gefunden:\n  {res['ok']} übernommen aus Auswahl, "
+               f"{res['own']} eigene Gruppe, {res['excluded']} 'nicht bei Conrad', {res['skipped']} leer\n")
+        if res["problems"]:
+            msg += f"\n{len(res['problems'])} Zeilen mit Problem (werden NICHT übernommen):\n" + "\n".join(
+                f"  Zeile {n}: {t}" for n, t in res["problems"][:10])
+        if not res["lines"]:
+            messagebox.showinfo("Prüfliste", msg + "\nNichts zu übernehmen.")
+            return
+        if not messagebox.askyesno("Prüfliste importieren", msg + "\n\nIn die Kategorien-Liste eintragen?"):
+            return
+        out = pr.apply_import(_cfg.BASE_DIR, res)
+        ed = self._conrad.editors["category"]
+        ed._dirty = False
+        ed.reload()
+        self._conrad.set_status(f"✓ {len(res['lines'])} Entscheidungen in die Kategorien-Liste übernommen "
+                                f"({out.get('rows', '?')} Einträge gesamt).", self._C["GREEN"])
 
     def _conrad_presets(self):
         import config as _cfg

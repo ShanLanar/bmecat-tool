@@ -219,7 +219,7 @@ def _segment_pass(out: dict, todo: dict, margin: float) -> int:
         if res[0][0] != v["group"] or st != v["status"]:
             changed += 1
         v.update(group=res[0][0] if st != "KEIN TREFFER" else "", score=res[0][1], status=st,
-                 alternatives=res[1:4], cands=res)
+                 alternatives=res[0:3] if st == "KEIN TREFFER" else res[1:4], cands=res)
     return changed
 
 
@@ -243,7 +243,8 @@ def automap(arts: list, spec: dict, base_dir: str, manual: dict, progress_cb=Non
             res = suggest_for(matcher, c, ecl, qidf)
             st = classify(res)
         out[k] = {"group": res[0][0] if res and st != "KEIN TREFFER" else "", "score": res[0][1] if res else 0.0,
-                  "status": st, "alternatives": res[1:4], "count": c["count"], "cands": res,
+                  "status": st, "alternatives": res[0:3] if st == "KEIN TREFFER" else res[1:4], "count": c["count"],
+                  "cands": res, "examples": c["titles"][:3],
                   "names": label or ("ECLASS " + ", ".join(e for e, _ in c["eclass"].most_common(2)))}
     ch = _segment_pass(out, todo, 0.06)
     p(f"Automatik: {len(cats)} Kategorien, {len(cats) - len(todo)} manuell zugeordnet, {len(todo)} automatisch "
@@ -276,10 +277,11 @@ def write_report(result: dict, path: str):
     with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["status", "artikel", "kategorie", "code", "conrad_gruppe", "score",
-                    "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3"])
+                    "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3", "beispielartikel"])
         order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2}
         for k, v in sorted(result.items(), key=lambda kv: (order.get(kv[1]["status"], 9), -kv[1]["count"])):
             alt = list(v["alternatives"]) + [("", "")] * 3
             w.writerow([v["status"], v["count"], v["names"], k, v["group"], v["score"],
-                        alt[0][0], alt[0][1], alt[1][0], alt[1][1], alt[2][0], alt[2][1]])
+                        alt[0][0], alt[0][1], alt[1][0], alt[1][1], alt[2][0], alt[2][1],
+                        " | ".join(v.get("examples") or [])])
     return path

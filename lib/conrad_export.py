@@ -276,7 +276,9 @@ class Converter:
         group_raw = (self.category_for(art) or "").strip()
         group = group_raw if group_raw in self.cats else self._cat_low.get(group_raw.lower(), "")
         unverified = False
-        if not group and group_raw and cfg["unknown_group"] == "standard":
+        if group_raw == "-":
+            gap("FEHLER", "category", "Kategorie ist bewusst nicht für Conrad vorgesehen (Zuordnung '-')", "-")
+        elif not group and group_raw and cfg["unknown_group"] == "standard":
             group, unverified = group_raw, True
             gap("WARNUNG", "category", "Produktgruppe nicht in den geladenen Vorlagen – Standard-Pflichtfelder, "
                 "nicht verifiziert", group_raw)
