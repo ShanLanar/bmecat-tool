@@ -76,6 +76,7 @@ def main():
         a_h1 = call("04_attributes_hierarchy", "/api/products/attributes", {"hierarchy": leaf})
         a_h2 = call("05_attributes_hierarchy_code", "/api/products/attributes", {"hierarchy_code": leaf})
     v = call("06_values_lists", "/api/values_lists")
+    offers = call("07_offers", "/api/offers", {"max": 100})            # nur lesen: aktuell eingestellte Angebote
     # ── Auswertung der Antworten (klein, zum Hochladen) ──────────────────────
     import collections
     from lib.conrad_spec_api import parse_hierarchies, parse_attributes, parse_value_lists
@@ -101,6 +102,13 @@ def main():
                      f"nur ungefiltert: {len(sa - sb)}, nur gefiltert: {len(sb - sa)}")
     vl = parse_value_lists(v) if v is not None else {}
     lines.append(f"VL11: {len(vl)} Listen, größte: {sorted(((len(x), k) for k, x in vl.items()), reverse=True)[:5]}")
+    if isinstance(offers, dict):
+        ol = find_list(offers, "offers")
+        lines.append(f"OF21 (aktuelle Angebote): insgesamt {offers.get('total_count', len(ol))}, erste Seite {len(ol)}")
+        cc = collections.Counter((o.get("category_code"), o.get("category_label")) for o in ol if isinstance(o, dict))
+        lines.append(f"     Kategorien der Angebote (erste Seite): {cc.most_common(8)}")
+        if ol and isinstance(ol[0], dict):
+            lines.append("     Felder eines Angebots: " + ", ".join(sorted(ol[0])[:40]))
     summary = "\n".join(lines)
     print("\n" + summary)
     with open(os.path.join(out, "00_zusammenfassung.txt"), "w", encoding="utf-8") as f:

@@ -154,6 +154,7 @@ CONNECTIONS = {
         "shop_id":     "",
         "auth_header": "Authorization",
         "auth_prefix": "",
+        "allow_write": "false",       # true erst, wenn Uploads zu Conrad freigegeben sind (sonst nur lesen)
     },
     "ebay_sandbox": {
         "host":          "api.sandbox.ebay.com",

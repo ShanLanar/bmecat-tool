@@ -38,6 +38,7 @@ class MiraklClient:
         self.header = (cfg.get("auth_header") or "Authorization").strip()
         self.prefix = (cfg.get("auth_prefix") or "").strip()
         self.shop_id = (str(cfg.get("shop_id") or "")).strip()
+        self.allow_write = str(cfg.get("allow_write", "")).strip().lower() in ("1", "true", "ja", "yes")
         self.timeout = timeout
         self.retries = retries
 
@@ -94,7 +95,10 @@ class MiraklClient:
 
     def post_file(self, path: str, field: str, filename: str, content: bytes, params: dict = None,
                   extra_fields: dict = None) -> dict:
-        """multipart/form-data Upload (Produkt-/Angebotsimport)."""
+        """multipart/form-data Upload (Produkt-/Angebotsimport). Nur mit allow_write=true in der Verbindung."""
+        if not self.allow_write:
+            raise MiraklError("Schreibzugriff auf Conrad ist gesperrt (Verbindung conrad_mirakl: allow_write ist aus). "
+                              "Es wurde nichts übertragen.")
         boundary = "----bmecat" + str(int(time.time() * 1000))
         parts = []
         for k, v in (extra_fields or {}).items():
