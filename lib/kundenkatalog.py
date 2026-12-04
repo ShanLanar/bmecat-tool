@@ -631,12 +631,12 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         cfg.setdefault("image_base", prof["mime_root"])
     maps = cm.load_category_mappings(_cfg.BASE_DIR)
     emaps = cm.load_eclass_mappings(_cfg.BASE_DIR)
-    if not maps and not emaps and (cfg.get("automap") or "on").lower() == "off":
+    if not maps and not emaps and (cfg.get("automap") or ce.DEFAULTS["automap"]).lower() == "off":
         p("Kein Kanal-Mapping (channels/channel_category_mapping.csv) gefunden – alle Artikel ohne Produktgruppe.",
           tag="warn")
 
     # Automatik: eigene Kategorien ohne manuelles Mapping per Textvergleich einer Conrad-Gruppe zuordnen
-    mode = (cfg.get("automap") or ce.DEFAULTS["automap"]).lower()
+    mode = (cfg.get("automap") or ce.DEFAULTS["automap"]).lower()   # Standard: nur sichere Treffer
     auto: dict = {}
     if mode != "off":
         from lib import conrad_automap as am

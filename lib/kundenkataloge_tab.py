@@ -35,7 +35,7 @@ _FIELDS = [
     ("conrad_warehouse", "Conrad Lagerort",    6, "nur Format conrad: 1-5"),
     ("conrad_leadtime", "Conrad Lieferfrist",  6, "nur Format conrad: Tage (leer = nicht befüllen)"),
     ("conrad_state",    "Conrad Angebotsstatus", 12, "nur Format conrad: Neu"),
-    ("conrad_automap", "Conrad Gruppen-Automatik", 8, "on = automatisch zuordnen (sicher+prüfen) | sure = nur sichere | off = nur manuelles Mapping"),
+    ("conrad_automap", "Conrad Gruppen-Automatik", 8, "sure = nur sichere Treffer (Standard, vorsichtig) | on = auch unsichere (prüfen) | off = nur manuelles Mapping"),
     ("conrad_unknown_brand", "Conrad unbekannte Marke", 8, "gap = Artikel nicht exportieren | noname = 'No Name'"),
     ("conrad_unknown_group", "Conrad unbekannte Gruppe", 10, "standard = Standard-Pflichtfelder prüfen | gap = nicht exportieren"),
     ("conrad_require_extra", "Conrad zusätzl. Pflicht", 60, "Codes (Komma), die Conrad faktisch verlangt, z.B. Product.Customs.CountryOfOrigin"),
