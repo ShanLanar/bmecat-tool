@@ -649,6 +649,15 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
                 from lib import conrad_ean
                 conrad_ean.refine(auto, arts, spec, _cfg.BASE_DIR, _cfg.CONNECTIONS.get("conrad_mirakl", {}),
                                   max_calls=int(cfg.get("ean_max_calls") or ce.DEFAULTS["ean_max_calls"]), progress_cb=p)
+                cmp_ = conrad_ean.comparison(auto)
+                if cmp_["categories"]:
+                    pct = lambda a, b: f"{a * 100 // b} %" if b else "–"       # noqa: E731
+                    p(f"Gegenprobe mit Conrads Katalog: bei {cmp_['categories']} Kategorien ({cmp_['articles']} Artikel) "
+                      f"stimmt der Textvergleich in {cmp_['agree']} Fällen überein ({pct(cmp_['agree'], cmp_['categories'])}, "
+                      f"nach Artikeln {pct(cmp_['articles_agree'], cmp_['articles'])}); als 'sicher' eingestuft: "
+                      f"{cmp_['sure_agree']} von {cmp_['sure']} richtig ({pct(cmp_['sure_agree'], cmp_['sure'])})", tag="ok")
+                    cp = conrad_ean.write_comparison(auto, os.path.join(_cfg.BASE_DIR, "channels", "conrad_ean_abgleich.csv"))
+                    p(f"  Einzelheiten: channels\\{os.path.basename(cp)}", tag="dim")
             except Exception as exc:
                 p(f"Conrad-Katalog (EAN) übersprungen: {exc}", tag="warn")
         try:
@@ -659,7 +668,24 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         except OSError as exc:
             p(f"  Prüfbericht Zuordnung konnte nicht geschrieben werden: {exc}", tag="warn")
         ok_status = ("SICHER",) if mode == "sure" else ("SICHER", "PRÜFEN")
+        full_auto = auto
         auto = {k.upper(): v["group"] for k, v in auto.items() if v["status"] in ok_status and v["group"]}
+        if prof.get("probelauf") and prof.get("only_mapping"):
+            # Schnelllauf: nur Gruppen-Zuordnung + EAN-Abgleich, ohne Merkmale/Konvertierung
+            import csv as _csv
+            cnt = Counter()
+            for v in full_auto.values():
+                cnt[(v["status"], v.get("quelle", "Textvergleich").split(" (")[0])] += v["count"]
+            with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
+                w = _csv.writer(f, delimiter=";")
+                w.writerow(["status", "quelle", "artikel"])
+                for (st, q), n in sorted(cnt.items()):
+                    w.writerow([st, q, n])
+            tot = sum(cnt.values())
+            ok = sum(n for (st, _q), n in cnt.items() if st in ok_status)
+            p(f"SCHNELLLAUF Zuordnung: {tot} Artikel, davon {ok} ({ok * 100 // tot if tot else 0} %) mit verwendbarer "
+              f"Conrad-Gruppe – keine Konvertierung, keine Importdatei.", tag="ok")
+            return {"articles": tot, "groups": len(full_auto), "mapped": ok, "tree": None, "excluded": tot - ok}
 
     def category_for(art: dict) -> str:
         path = art.get("kk_path") or []

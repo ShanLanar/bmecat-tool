@@ -374,7 +374,8 @@ class PortaleTab:
             f, app, c, "conrad",
             "Conrad-Marktplatz (Mirakl). Die Listen gelten vor allen Automatiken (Gruppen-Automatik, eingebaute "
             "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
-            actions=[("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
+            actions=[("Zuordnung + EAN-Abgleich (schnell)", lambda: self._conrad_autotest(True)),
+                     ("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
                      ("Verbindung testen", self._conrad_test),
                      ("Spezifikation von Conrad laden", self._conrad_spec),
                      ("Prüfliste für Vertrieb (Excel)", self._conrad_review_export),
@@ -459,7 +460,7 @@ class PortaleTab:
             self._conrad.set_status(msg, self._C["GREEN"])
         self._conrad.run_bg(work, done)
 
-    def _conrad_autotest(self):
+    def _conrad_autotest(self, only_mapping=False):
         """Probelauf über ALLE aktiven PIM-Artikel (ohne Kundenliste/Preisliste): erzeugt die Automatik-Berichte."""
         import config as _cfg
         from lib import kundenkatalog as kk
@@ -467,7 +468,7 @@ class PortaleTab:
         path = os.path.join(kk.profile_dir(_cfg.BASE_DIR), kk._safe_name(name) + ".json")
         prof = kk.load_profile(path) if os.path.exists(path) else json.loads(json.dumps(kk.DEFAULT_PROFILE))
         prof.update({"name": name, "catalog_id": prof.get("catalog_id") or "CONRAD_TEST", "format": "conrad",
-                     "probelauf": True, "sources": "db"})
+                     "probelauf": True, "sources": "db", "only_mapping": bool(only_mapping)})
         note = ("alle aktiven Artikel aller Lieferanten" if not (prof.get("suppliers") or "").strip()
                 else f"Lieferanten: {prof['suppliers']}")
         if not messagebox.askyesno(

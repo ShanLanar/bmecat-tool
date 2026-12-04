@@ -144,8 +144,12 @@ def refine(auto: dict, arts: list, spec: dict, base_dir: str, conn_cfg: dict, ma
     found = lookup(client, eans, base_dir, max_calls=max_calls, progress_cb=p)
     votes = vote(auto, cats, spec, found)
     new = over = weak = 0
+    for k, a in auto.items():
+        a.setdefault("text_group", a["group"])             # Ergebnis des Textvergleichs, vor der Katalog-Korrektur
+        a.setdefault("text_status", a["status"])
     for k, v in votes.items():
         a = auto[k]
+        a["catalog"] = v
         src = f"Conrad-Katalog (EAN {v['hits']}/{v['of']})"
         if v.get("weak"):
             if not a["group"]:
@@ -161,3 +165,32 @@ def refine(auto: dict, arts: list, spec: dict, base_dir: str, conn_cfg: dict, ma
     p(f"Conrad-Katalog (EAN): {hit_eans} von {len(found)} EANs bei Conrad bekannt – {new} Kategorien neu/sicher, "
       f"{over} Textvergleich-Treffer korrigiert, {weak} schwache Hinweise", tag="ok")
     return {"asked": len(found), "known": hit_eans, "new": new, "overridden": over, "weak": weak}
+
+
+def comparison(auto: dict) -> dict:
+    """Gegenprobe: wie oft stimmt der Textvergleich mit Conrads Katalog überein? (nur Kategorien mit Katalog-Treffer)"""
+    rows = [(k, a) for k, a in auto.items() if a.get("catalog") and not a["catalog"].get("weak")]
+    agree = [a for _k, a in rows if a.get("text_group") == a["catalog"]["group"]]
+    sure = [a for _k, a in rows if a.get("text_status") == "SICHER"]
+    sure_ok = [a for a in sure if a.get("text_group") == a["catalog"]["group"]]
+    arts = lambda xs: sum(a.get("count", 0) for a in xs)       # noqa: E731
+    return {"categories": len(rows), "agree": len(agree), "sure": len(sure), "sure_agree": len(sure_ok),
+            "articles": arts([a for _k, a in rows]), "articles_agree": arts(agree),
+            "sure_articles": arts(sure), "sure_articles_agree": arts(sure_ok)}
+
+
+def write_comparison(auto: dict, path: str) -> str:
+    import csv
+    from lib.portal_maps import open_report
+    f, path = open_report(path)
+    with f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["übereinstimmung", "artikel", "unsere_kategorie", "code", "textvergleich_status", "textvergleich_gruppe",
+                    "conrad_katalog_gruppe", "katalog_treffer", "geprüfte_eans"])
+        rows = [(k, a) for k, a in auto.items() if a.get("catalog")]
+        rows.sort(key=lambda kv: (kv[1].get("text_group") == kv[1]["catalog"]["group"], -kv[1].get("count", 0)))
+        for k, a in rows:
+            c = a["catalog"]
+            w.writerow(["JA" if a.get("text_group") == c["group"] else "NEIN", a.get("count", 0), a.get("names", ""), k,
+                        a.get("text_status", ""), a.get("text_group", ""), c["group"], c["hits"], c["of"]])
+    return path
