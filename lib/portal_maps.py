@@ -128,8 +128,8 @@ def export_presets(base_dir: str, portal: str) -> str:
     if portal == "conrad":
         from lib import conrad_export as ce
         rows += ce.preset_rows()
-        auto = os.path.join(base_dir, "channels", "conrad_auto_mapping.csv")
-        if os.path.exists(auto):
+        auto = latest_report(base_dir, "conrad_auto_mapping.csv")
+        if auto:
             with open(auto, "r", encoding="utf-8-sig", newline="") as f:
                 for r in csv.DictReader(f, delimiter=";"):
                     if r.get("conrad_gruppe") and r.get("status") in ("SICHER", "PRÜFEN"):
@@ -139,7 +139,8 @@ def export_presets(base_dir: str, portal: str) -> str:
         raise ValueError(f"Für {PORTALS.get(portal, portal)} gibt es noch keine Voreinstellungen.")
     path = os.path.join(base_dir, "channels", f"{portal}_voreinstellungen.csv")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+    f, path = open_report(path)
+    with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["bereich", "alt", "neu"])
         w.writerows(rows)
@@ -152,6 +153,26 @@ def preset_lines(portal: str, kind: str) -> list:
         from lib import conrad_export as ce
         return [f"{k};{v}" if ";" not in v else f'{k};"{v}"' for k, v in ce._FEATURE_LABEL.items()]
     return []
+
+
+def open_report(path: str):
+    """Öffnet eine Berichtsdatei zum Schreiben. Ist sie gesperrt (z. B. in Excel geöffnet), wird neben ihr eine
+    Datei mit Zeitstempel angelegt. Gibt (datei, tatsächlicher_pfad) zurück."""
+    try:
+        return open(path, "w", encoding="utf-8-sig", newline=""), path
+    except PermissionError:
+        root, ext = os.path.splitext(path)
+        alt = f"{root}_{datetime.now():%H%M%S}{ext}"
+        return open(alt, "w", encoding="utf-8-sig", newline=""), alt
+
+
+def latest_report(base_dir: str, name: str) -> str:
+    """Neueste Berichtsdatei: channels/<name>.csv oder channels/<name>_<zeit>.csv; '' wenn keine."""
+    import glob
+    stem = os.path.splitext(name)[0]
+    cands = glob.glob(os.path.join(base_dir, "channels", stem + ".csv")) + \
+        glob.glob(os.path.join(base_dir, "channels", stem + "_*.csv"))
+    return max(cands, key=os.path.getmtime) if cands else ""
 
 
 # ── Auswertung durch die Konverter ───────────────────────────────────────────

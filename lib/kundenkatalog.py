@@ -644,9 +644,13 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         manual.update({k.upper(): v for k, v in cat_map.items()})
         manual.update({"ECLASS:" + k: v.get("mirakl_conrad", "") for k, v in emaps.items() if v.get("mirakl_conrad")})
         auto = am.automap(arts, spec, _cfg.BASE_DIR, manual, p)
-        am.write_report(auto, os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv"))
-        p("  Prüfbericht Zuordnung: channels\\conrad_auto_mapping.csv (Eintrag in channel_category_mapping.csv "
-          "überstimmt die Automatik)", tag="dim")
+        try:
+            rp = am.write_report(auto, os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv"))
+            p(f"  Prüfbericht Zuordnung: channels\\{os.path.basename(rp)}"
+              + ("  (Standarddatei war gesperrt, z. B. in Excel geöffnet)" if not rp.endswith("conrad_auto_mapping.csv") else "")
+              + " – Einträge im Reiter Portale überstimmen die Automatik", tag="dim")
+        except OSError as exc:
+            p(f"  Prüfbericht Zuordnung konnte nicht geschrieben werden: {exc}", tag="warn")
         ok_status = ("SICHER",) if mode == "sure" else ("SICHER", "PRÜFEN")
         auto = {k.upper(): v["group"] for k, v in auto.items() if v["status"] in ok_status and v["group"]}
 
@@ -674,9 +678,12 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         from lib import conrad_featuremap as fmz
         fres = fmz.automap(arts, spec, category_for, ce._FEATURE_LABEL,
                            {k.lower(): v for k, v in cfg["feature_map"].items()}, cfg["value_map"], p)
-        fmz.write_reports(fres, _cfg.BASE_DIR)
-        p("  Prüfberichte: channels\\conrad_auto_merkmale.csv, channels\\conrad_auto_werte.csv "
-          "(Einträge im Reiter Portale überstimmen die Automatik)", tag="dim")
+        try:
+            rps = fmz.write_reports(fres, _cfg.BASE_DIR)
+            p("  Prüfberichte: " + ", ".join("channels\\" + os.path.basename(x) for x in rps)
+              + " – Einträge im Reiter Portale überstimmen die Automatik", tag="dim")
+        except OSError as exc:
+            p(f"  Prüfberichte Merkmale/Werte konnten nicht geschrieben werden: {exc}", tag="warn")
         fm, vm = fmz.usable(fres, "sure" if mode == "sure" else "on")
         cfg["feature_map"] = {**fm, **cfg["feature_map"]}
         cfg["value_map"] = {**vm, **cfg["value_map"]}

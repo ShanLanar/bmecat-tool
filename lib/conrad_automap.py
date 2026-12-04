@@ -271,7 +271,9 @@ def load_eclass_names(base_dir: str, wanted: set) -> dict:
 
 def write_report(result: dict, path: str):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+    from lib.portal_maps import open_report
+    f, path = open_report(path)
+    with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["status", "artikel", "kategorie", "code", "conrad_gruppe", "score",
                     "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3"])
@@ -280,3 +282,4 @@ def write_report(result: dict, path: str):
             alt = list(v["alternatives"]) + [("", "")] * 3
             w.writerow([v["status"], v["count"], v["names"], k, v["group"], v["score"],
                         alt[0][0], alt[0][1], alt[1][0], alt[1][1], alt[2][0], alt[2][1]])
+    return path

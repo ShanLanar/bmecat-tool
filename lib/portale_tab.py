@@ -221,8 +221,8 @@ class _PortalPage:
         import config as _cfg
         kind = editor._kind
         fname, title = self._AUTO_FILES[kind]
-        path = os.path.join(_cfg.BASE_DIR, "channels", fname)
-        if not os.path.exists(path):
+        path = pm.latest_report(_cfg.BASE_DIR, fname)
+        if not path:
             messagebox.showinfo("Automatik-Vorschläge",
                                 "Noch kein Prüfbericht vorhanden. Erst einen Probelauf mit einem Conrad-Kundenkatalog "
                                 "starten – dann stehen die Vorschläge hier zur Verfügung.")
@@ -395,8 +395,8 @@ class PortaleTab:
 
     def _conrad_report(self):
         import config as _cfg
-        path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv")
-        if not os.path.exists(path):
+        path = pm.latest_report(_cfg.BASE_DIR, "conrad_auto_mapping.csv")
+        if not path:
             messagebox.showinfo("Prüfbericht", "Noch kein Prüfbericht – erst einen Probelauf mit einem "
                                 "Conrad-Kundenkatalog starten.")
             return

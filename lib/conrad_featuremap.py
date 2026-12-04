@@ -224,7 +224,11 @@ def write_reports(res: dict, base_dir: str):
     d = os.path.join(base_dir, "channels")
     os.makedirs(d, exist_ok=True)
     order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2, "GLEICH": 3, "VORGABE": 4}
-    with open(os.path.join(d, "conrad_auto_merkmale.csv"), "w", encoding="utf-8-sig", newline="") as f:
+    from lib.portal_maps import open_report
+    paths = []
+    f, pth = open_report(os.path.join(d, "conrad_auto_merkmale.csv"))
+    paths.append(pth)
+    with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["status", "vorkommen", "merkmal", "conrad_ziel", "conrad_code", "score", "abdeckung",
                     "beispielwert", "alternative_1", "alternative_2", "alternative_3"])
@@ -232,11 +236,14 @@ def write_reports(res: dict, base_dir: str):
             alt = [f"{c} ({lab}) {s}" for c, lab, s in v["alternatives"]] + ["", "", ""]
             w.writerow([v["status"], v["count"], v["name"], v["label"], v.get("attr", ""), round(v["score"], 3),
                         v["coverage"], v["example"], alt[0], alt[1], alt[2]])
-    with open(os.path.join(d, "conrad_auto_werte.csv"), "w", encoding="utf-8-sig", newline="") as f:
+    f, pth = open_report(os.path.join(d, "conrad_auto_werte.csv"))
+    paths.append(pth)
+    with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["status", "vorkommen", "merkmal", "wert", "conrad_wert", "score"])
         for v in sorted(res["values"], key=lambda x: (order.get(x["status"], 9), -x["count"])):
             w.writerow([v["status"], v["count"], v["feature"], v["value"], v["target"], v["score"]])
+    return paths
 
 
 def usable(res: dict, mode: str) -> tuple:
