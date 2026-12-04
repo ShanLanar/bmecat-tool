@@ -543,9 +543,9 @@ class App(tk.Tk):
         self._eclass_browser = EclassCatalogBrowser(_tab4, self, THEMES[self._theme])
 
         _tab5 = tk.Frame(self._notebook, bg=_T("BG"))
-        self._notebook.add(_tab5, text="  eBay  ")
-        from lib.ebay_tab import EbayTab
-        self._ebay_tab = EbayTab(_tab5, self, THEMES[self._theme])
+        self._notebook.add(_tab5, text="  Portale  ")
+        from lib.portale_tab import PortaleTab
+        self._portale_tab = PortaleTab(_tab5, self, THEMES[self._theme])
 
         # ── Fusszeile ─────────────────────────────────────────────────────────
         footer_wrap = tk.Frame(self, bg=_T("BG2"))
@@ -602,8 +602,8 @@ class App(tk.Tk):
                 self._viewer_tab.on_tab_activated()
             if idx == 2 and hasattr(self, "_kategorien_tab"):
                 self._kategorien_tab.on_tab_activated()
-            if idx == 4 and hasattr(self, "_ebay_tab"):
-                self._ebay_tab.on_tab_activated()
+            if idx == 4 and hasattr(self, "_portale_tab"):
+                self._portale_tab.on_tab_activated()
         self._notebook.bind("<<NotebookTabChanged>>", _on_tab_change)
 
         # Logging → GUI

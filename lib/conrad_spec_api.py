@@ -185,3 +185,21 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
     p(f"VL11: {len(vl)} Wertelisten, {len(lists)} davon an Attribute gebunden")
     return {"template": "Mirakl-API", "source": "api", "created": datetime.now().isoformat(timespec="seconds"),
             "attributes": attributes, "categories": categories, "lists": lists, "category_codes": codes}
+
+
+def refresh_spec(base_dir: str, cfg: dict, progress_cb=None) -> dict:
+    """Spezifikation von Conrad holen und nach channels/conrad_spec.json schreiben (Vorversion → .bak)."""
+    import os
+    import shutil
+    from lib import conrad_spec as cs
+    from lib.mirakl_api import MiraklClient
+    path = os.path.join(base_dir, "channels", "conrad_spec.json")
+    old = cs.load_spec(path) if os.path.exists(path) else None
+    spec = build_spec(MiraklClient(cfg, timeout=600), progress_cb=progress_cb)
+    if os.path.exists(path):
+        shutil.copy2(path, path + ".bak")
+    cs.save_spec(spec, path)
+    diff = cs.diff_specs(old, spec) if old else {}
+    return {"groups": len(spec["categories"]), "attributes": len(spec["attributes"]), "path": path,
+            "new_groups": len(diff.get("new_categories", [])), "removed_groups": len(diff.get("removed_categories", [])),
+            "newly_required": len(diff.get("newly_required", {}))}

@@ -623,7 +623,10 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
         raise ValueError("channels/conrad_spec.json fehlt – zuerst 'py tools\\conrad_spec.py --api' ausführen.")
     spec = cs.load_spec(spec_path)
     cfg = dict(prof.get("conrad") or {})
+    from lib import portal_maps as pm
     cfg["feature_map"] = ce.load_feature_map(_cfg.BASE_DIR)
+    cfg["value_map"] = pm.value_map(_cfg.BASE_DIR, "conrad")
+    cat_map = pm.category_map(_cfg.BASE_DIR, "conrad")
     if prof.get("mime_root"):
         cfg.setdefault("image_base", prof["mime_root"])
     maps = cm.load_category_mappings(_cfg.BASE_DIR)
@@ -638,6 +641,7 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
     if mode != "off":
         from lib import conrad_automap as am
         manual = {k: v.get("mirakl_conrad", "") for k, v in maps.items() if v.get("mirakl_conrad")}
+        manual.update({k.upper(): v for k, v in cat_map.items()})
         manual.update({"ECLASS:" + k: v.get("mirakl_conrad", "") for k, v in emaps.items() if v.get("mirakl_conrad")})
         auto = am.automap(arts, spec, _cfg.BASE_DIR, manual, p)
         am.write_report(auto, os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv"))
@@ -648,6 +652,9 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
 
     def category_for(art: dict) -> str:
         path = art.get("kk_path") or []
+        c = pm.category_lookup(cat_map, path)                           # Liste im Reiter Portale hat Vorrang
+        if c:
+            return c
         for code, _name in reversed(path):                              # Blatt zuerst, dann aufwärts
             c = cm.get_channel_category(maps, code, "mirakl_conrad")
             if c:

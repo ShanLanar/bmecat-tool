@@ -1,0 +1,315 @@
+# lib/portale_tab.py – Reiter "Portale": Conrad, Kaufland, Netto (+ eBay alt)
+#
+# Je Portal drei pflegbare "alt → neu"-Listen (lib/portal_maps.py):
+#   Kategorien   unsere Kategorie → Kategorie/Produktgruppe im Portal
+#   Merkmale     unser Merkmal    → Merkmal im Portal
+#   Merkmalwerte (Merkmal | *) ; alter Wert → neuer Wert
+# Als Textliste im Format  alt;neu  (Semikolon, # = Kommentar). Gespeichert wird erst nach Prüfung.
+# Conrad hat zusätzlich Aktionen: Verbindung testen, Spezifikation von Conrad laden, Automatik-Vorschläge.
+
+import os
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from lib import portal_maps as pm
+
+_FONT      = ("Segoe UI", 10)
+_FONT_MONO = ("Consolas", 10)
+_FONT_SM   = ("Segoe UI", 8)
+_FONT_HEAD = ("Segoe UI Semibold", 10)
+
+
+def _btn(parent, c, text, cmd, accent=False):
+    return tk.Button(parent, text=text, command=cmd, font=_FONT_SM if not accent else _FONT,
+                     bg=c["ACCENT"] if accent else c["BG3"], fg="#fff" if accent else c["FG"],
+                     activebackground=c["BG"], activeforeground=c["FG"], relief="flat", bd=0,
+                     cursor="hand2", padx=10 if accent else 8, pady=4 if accent else 3)
+
+
+class MapEditor:
+    """Text-Editor für eine alt;neu-Liste mit Prüfung beim Speichern."""
+
+    def __init__(self, parent: tk.Frame, colors: dict, portal: str, kind: str, extra_buttons=None):
+        self._c, self._portal, self._kind = colors, portal, kind
+        self._dirty = False
+        c = colors
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(2, weight=1)
+
+        head = tk.Frame(parent, bg=c["BG2"], padx=10, pady=6)
+        head.grid(row=0, column=0, columnspan=2, sticky="ew")
+        cols = " ; ".join(pm.KINDS[kind][2])
+        tk.Label(head, text=pm.KINDS[kind][3], bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w",
+                 justify="left", wraplength=900).pack(fill="x")
+        tk.Label(head, text=f"Format je Zeile:  {cols}      (Trenner ;  –  Zeilen mit # sind Kommentare)",
+                 bg=c["BG2"], fg=c["FG"], font=_FONT_SM, anchor="w").pack(fill="x", pady=(2, 0))
+
+        bar = tk.Frame(parent, bg=c["BG"], padx=10, pady=4)
+        bar.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self._save_btn = _btn(bar, c, "Speichern (Strg+S)", self.save, accent=True)
+        self._save_btn.pack(side="left", padx=(0, 6))
+        _btn(bar, c, "Neu laden", self.reload).pack(side="left", padx=(0, 6))
+        for label, cmd in (extra_buttons or []):
+            _btn(bar, c, label, lambda f=cmd: f(self)).pack(side="left", padx=(0, 6))
+        self._status = tk.Label(bar, text="", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w")
+        self._status.pack(side="left", padx=10)
+
+        self._text = tk.Text(parent, wrap="none", undo=True, font=_FONT_MONO, bg=c["BG3"],
+                             fg=c.get("FG_INPUT", c["FG"]), insertbackground=c.get("FG_INPUT", c["FG"]),
+                             relief="flat", bd=4)
+        vsb = ttk.Scrollbar(parent, orient="vertical", command=self._text.yview)
+        hsb = ttk.Scrollbar(parent, orient="horizontal", command=self._text.xview)
+        self._text.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        self._text.grid(row=2, column=0, sticky="nsew", padx=(8, 0), pady=(0, 0))
+        vsb.grid(row=2, column=1, sticky="ns")
+        hsb.grid(row=3, column=0, sticky="ew", padx=(8, 0))
+        self._text.tag_configure("bad", background="#7a2d2d", foreground="#ffffff")
+        self._text.tag_configure("comment", foreground=c["FG_DIM"])
+        self._text.bind("<<Modified>>", self._on_modified)
+        self._text.bind("<Control-s>", lambda e: (self.save(), "break")[1])
+        self.reload()
+
+    # ── Laden / Speichern ────────────────────────────────────────────────────
+    def _base(self) -> str:
+        import config as _cfg
+        return _cfg.BASE_DIR
+
+    def reload(self):
+        if self._dirty and not messagebox.askyesno(
+                "Ungespeicherte Änderungen", "Änderungen verwerfen und neu laden?"):
+            return
+        text = pm.load_text(self._base(), self._portal, self._kind)
+        self._set_text(text)
+        self._dirty = False
+        rows, _p = pm.parse_text(text, pm.KINDS[self._kind][1])
+        self._status.config(text=f"{len(rows)} Einträge  –  {os.path.basename(pm.file_for(self._base(), self._portal, self._kind))}",
+                            fg=self._c["FG_DIM"])
+
+    def _set_text(self, text: str):
+        self._text.delete("1.0", "end")
+        self._text.insert("1.0", text)
+        self._text.edit_reset()
+        self._text.edit_modified(False)
+        self._mark_comments()
+
+    def _mark_comments(self):
+        self._text.tag_remove("comment", "1.0", "end")
+        n = int(self._text.index("end-1c").split(".")[0])
+        for i in range(1, n + 1):
+            if self._text.get(f"{i}.0", f"{i}.1") == "#":
+                self._text.tag_add("comment", f"{i}.0", f"{i}.end")
+
+    def _on_modified(self, _e=None):
+        if self._text.edit_modified():
+            self._dirty = True
+            self._status.config(text="ungespeichert …", fg=self._c.get("YELLOW", self._c["FG_DIM"]))
+            self._text.edit_modified(False)
+            self._mark_comments()
+
+    def save(self):
+        text = self._text.get("1.0", "end-1c")
+        res = pm.save_text(self._base(), self._portal, self._kind, text)
+        self._text.tag_remove("bad", "1.0", "end")
+        if not res["ok"]:
+            for no, _msg in res["problems"]:
+                self._text.tag_add("bad", f"{no}.0", f"{no}.end")
+            first = res["problems"][0][0]
+            self._text.see(f"{first}.0")
+            lines = "\n".join(f"  Zeile {no}: {msg}" for no, msg in res["problems"][:12])
+            self._status.config(text=f"NICHT gespeichert: {len(res['problems'])} fehlerhafte Zeile(n)",
+                                fg=self._c["RED"])
+            messagebox.showerror("Liste nicht gespeichert", f"Bitte korrigieren (rot markiert):\n\n{lines}")
+            return False
+        self._dirty = False
+        msg = f"gespeichert: {res['rows']} Einträge"
+        if res.get("conflicts"):
+            msg += f"  –  Achtung: {len(res['conflicts'])} Eintrag(e) mit widersprüchlichem Ziel (der letzte gilt)"
+        self._status.config(text=msg, fg=self._c.get("YELLOW", self._c["FG_DIM"]) if res.get("conflicts")
+                            else self._c["GREEN"])
+        return True
+
+    def append_lines(self, lines: list):
+        have = {l.split(";")[0].strip().lower() for l in self._text.get("1.0", "end-1c").splitlines()
+                if l.strip() and not l.startswith("#")}
+        add = [l for l in lines if l.split(";")[0].strip().lower() not in have]
+        if add:
+            self._text.insert("end", ("" if self._text.get("end-2c", "end-1c") == "\n" else "\n") + "\n".join(add) + "\n")
+            self._text.see("end")
+        return len(add)
+
+
+class _PortalPage:
+    def __init__(self, parent: tk.Frame, app, colors: dict, portal: str, intro: str, actions=None):
+        c = colors
+        self._app, self._c, self._portal = app, colors, portal
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(2, weight=1)
+        box = tk.Frame(parent, bg=c["BG2"], padx=10, pady=8)
+        box.grid(row=0, column=0, sticky="ew")
+        tk.Label(box, text=intro, bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w", justify="left",
+                 wraplength=1000).pack(fill="x")
+        self._status = tk.Label(box, text="", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w",
+                                justify="left", wraplength=1000)
+        if actions:
+            row = tk.Frame(box, bg=c["BG2"])
+            row.pack(fill="x", pady=(6, 0))
+            for label, cmd in actions:
+                _btn(row, c, label, cmd).pack(side="left", padx=(0, 6))
+        self._status.pack(fill="x", pady=(4, 0))
+
+        nb = ttk.Notebook(parent)
+        nb.grid(row=2, column=0, sticky="nsew", padx=6, pady=(6, 0))
+        self.editors = {}
+        for kind in ("category", "feature", "value"):
+            f = tk.Frame(nb, bg=c["BG"])
+            nb.add(f, text=f"  {pm.KIND_LABELS[kind]}  ")
+            extra = []
+            if portal == "conrad" and kind == "category":
+                extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
+            self.editors[kind] = MapEditor(f, c, portal, kind, extra)
+
+    def set_status(self, text: str, color=None):
+        self._status.config(text=text, fg=color or self._c["FG_DIM"])
+
+    def run_bg(self, work, done=None):
+        """work(log) im Thread; done(result, error) im GUI-Thread."""
+        log = self._app._append_log
+        self.set_status("Läuft …")
+
+        def _t():
+            try:
+                res, err = work(log), None
+            except Exception as exc:
+                res, err = None, str(exc)
+            self._status.after(0, lambda: done(res, err) if done else None)
+        threading.Thread(target=_t, daemon=True).start()
+
+    def _insert_auto(self, editor):
+        import csv
+        import config as _cfg
+        path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv")
+        if not os.path.exists(path):
+            messagebox.showinfo("Automatik-Vorschläge",
+                                "Noch kein Prüfbericht vorhanden. Erst einen Probelauf mit einem Conrad-Kundenkatalog "
+                                "starten – dann stehen die Vorschläge hier zur Verfügung.")
+            return
+        lines = []
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f, delimiter=";"):
+                if r.get("conrad_gruppe") and r.get("status") in ("SICHER", "PRÜFEN") and r.get("code"):
+                    g = r["conrad_gruppe"]
+                    lines.append(f'{r["code"]};"{g}"' if ";" in g else f'{r["code"]};{g}')
+        if not lines:
+            messagebox.showinfo("Automatik-Vorschläge", "Keine Treffer im Prüfbericht.")
+            return
+        if not messagebox.askyesno(
+                "Automatik-Vorschläge einfügen",
+                f"{len(lines)} Vorschläge als feste Zuordnung einfügen?\n\nNach dem Speichern gelten sie als "
+                "manuell und werden von der Automatik nicht mehr verändert – Sie können sie vorher korrigieren."):
+            return
+        n = editor.append_lines(lines)
+        self.set_status(f"{n} Vorschläge eingefügt – prüfen und mit Strg+S speichern.", self._c["FG"])
+
+
+class PortaleTab:
+    def __init__(self, parent: tk.Frame, app, colors: dict):
+        self._parent, self._app, self._C = parent, app, colors
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(0, weight=1)
+        self._nb = ttk.Notebook(parent)
+        self._nb.grid(row=0, column=0, sticky="nsew")
+        c = colors
+
+        # Conrad
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._nb.add(f, text="  Conrad  ")
+        self._conrad = _PortalPage(
+            f, app, c, "conrad",
+            "Conrad-Marktplatz (Mirakl). Die Listen gelten vor allen Automatiken (Gruppen-Automatik, eingebaute "
+            "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
+            actions=[("Verbindung testen", self._conrad_test),
+                     ("Spezifikation von Conrad laden", self._conrad_spec),
+                     ("Prüfbericht Gruppen-Zuordnung öffnen", self._conrad_report)])
+
+        # Kaufland
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._nb.add(f, text="  Kaufland  ")
+        self._kaufland = _PortalPage(
+            f, app, c, "kaufland",
+            "Kaufland (Seller-API). Die Listen werden schon jetzt gepflegt; Konverter und API-Anbindung folgen.")
+
+        # Netto
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._nb.add(f, text="  Netto  ")
+        self._netto = _PortalPage(
+            f, app, c, "netto",
+            "Netto. Die Listen werden schon jetzt gepflegt; Konverter und Anbindung folgen.")
+
+        # eBay (alter Inhalt, unverändert)
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._nb.add(f, text="  eBay (alt)  ")
+        from lib.ebay_tab import EbayTab
+        self._ebay_tab = EbayTab(f, app, colors)
+        self._nb.bind("<<NotebookTabChanged>>", self._on_sub_change)
+
+    def _on_sub_change(self, _e=None):
+        if self._nb.index(self._nb.select()) == 3:
+            self._ebay_tab.on_tab_activated()
+
+    def on_tab_activated(self):
+        self._on_sub_change()
+
+    # ── Conrad-Aktionen ──────────────────────────────────────────────────────
+    def _conrad_test(self):
+        import config as _cfg
+        from lib.connection_test import _test_mirakl
+
+        def work(log):
+            return _test_mirakl("conrad_mirakl", _cfg.CONNECTIONS.get("conrad_mirakl", {}))
+
+        def done(res, err):
+            if err or not res:
+                self._conrad.set_status(f"Fehler: {err}", self._C["RED"])
+            else:
+                self._conrad.set_status(("✓ " if res.ok else "✗ ") + res.message,
+                                        self._C["GREEN"] if res.ok else self._C["RED"])
+        self._conrad.run_bg(work, done)
+
+    def _conrad_spec(self):
+        if not messagebox.askyesno(
+                "Spezifikation laden",
+                "Pflichtfelder, erlaubte Werte und Produktgruppen direkt von Conrad laden?\n\n"
+                "Das kann einige Minuten dauern. Die bisherige Spezifikation wird als .bak gesichert."):
+            return
+        import config as _cfg
+        from lib.conrad_spec_api import refresh_spec
+
+        def work(log):
+            return refresh_spec(_cfg.BASE_DIR, _cfg.CONNECTIONS.get("conrad_mirakl", {}),
+                                progress_cb=lambda m, **k: log(m, **k))
+
+        def done(res, err):
+            if err:
+                self._conrad.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("Spezifikation", err)
+                return
+            msg = f"✓ {res['groups']} Produktgruppen, {res['attributes']} Attribute geladen"
+            if res["new_groups"] or res["removed_groups"] or res["newly_required"]:
+                msg += (f"  –  Änderungen: {res['new_groups']} neue, {res['removed_groups']} entfallene Gruppen, "
+                        f"{res['newly_required']} neue Pflichtfelder")
+            self._conrad.set_status(msg, self._C["GREEN"])
+        self._conrad.run_bg(work, done)
+
+    def _conrad_report(self):
+        import config as _cfg
+        path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv")
+        if not os.path.exists(path):
+            messagebox.showinfo("Prüfbericht", "Noch kein Prüfbericht – erst einen Probelauf mit einem "
+                                "Conrad-Kundenkatalog starten.")
+            return
+        try:
+            os.startfile(path)                                  # Windows
+        except AttributeError:
+            subprocess.Popen(["xdg-open", path])

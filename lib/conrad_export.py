@@ -141,6 +141,7 @@ class Converter:
         self._low = {code: {v.lower(): v for v in vals} for code, vals in self.lists.items() if len(vals) < 50000}
         # pflegbare Zuordnung DB-Merkmal → Conrad-Etikett (channels/conrad_feature_map.csv: feature;label)
         self.feature_label = {**_FEATURE_LABEL, **{k.lower(): v for k, v in (self.cfg.get("feature_map") or {}).items()}}
+        self.value_map = self.cfg.get("value_map") or {}      # {(merkmal|*, alter wert): neuer wert} (Reiter Portale)
         self._cat_low = {c.lower(): c for c in self.cats}
         # gemeinsame Pflichtfelder aller bekannten Produktgruppen = Standard für unbekannte Gruppen
         reqs = [set(d["required"]) for d in self.cats.values()]
@@ -389,6 +390,9 @@ class Converter:
             val = "" if f.get("fvalue") is None else str(f.get("fvalue")).strip()
             if not name or not val:
                 continue
+            if self.value_map:
+                from lib.portal_maps import map_value
+                val = map_value(self.value_map, name, val)
             label = self.feature_label.get(name.lower(), name)
             code = self.label_code.get(_norm(label))
             if not code or code in used or (applicable and code not in applicable):
