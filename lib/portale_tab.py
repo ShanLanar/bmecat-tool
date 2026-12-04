@@ -170,6 +170,9 @@ class _PortalPage:
                 _btn(row, c, label, cmd).pack(side="left", padx=(0, 6))
         self._status.pack(fill="x", pady=(4, 0))
 
+        self.strip_frame = tk.Frame(parent, bg=c["BG"])
+        self.strip_frame.grid(row=1, column=0, sticky="ew", padx=6)
+        self.strip_frame.columnconfigure(0, weight=1)
         nb = ttk.Notebook(parent)
         nb.grid(row=2, column=0, sticky="nsew", padx=6, pady=(6, 0))
         self.editors = {}
@@ -253,6 +256,108 @@ class _PortalPage:
         self.set_status(f"{n} Vorschläge eingefügt – prüfen und mit Strg+S speichern.", self._c["FG"])
 
 
+class OrderStrip:
+    """Laufleiste: Conrad-Aufträge der letzten 30 Tage nach Status (nur lesend), mit aufklappbarer Liste."""
+    REFRESH_MS = 5 * 60 * 1000
+
+    def __init__(self, parent: tk.Frame, app, colors: dict, is_visible):
+        self._p, self._app, self._c, self._visible = parent, app, colors, is_visible
+        self._busy, self._open, self._orders = False, False, []
+        c = colors
+        bar = tk.Frame(parent, bg=c["BG2"], padx=8, pady=4)
+        bar.grid(row=0, column=0, sticky="ew")
+        bar.columnconfigure(1, weight=1)
+        tk.Label(bar, text="Conrad-Aufträge (30 Tage):", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(
+            row=0, column=0, padx=(0, 8))
+        self._strip = tk.Frame(bar, bg=c["BG2"])
+        self._strip.grid(row=0, column=1, sticky="w")
+        self._info = tk.Label(bar, text="", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM)
+        self._info.grid(row=0, column=2, padx=8)
+        _btn(bar, c, "Liste", self._toggle).grid(row=0, column=3, padx=(0, 4))
+        _btn(bar, c, "↻", self.refresh).grid(row=0, column=4)
+        self._tree_frame = tk.Frame(parent, bg=c["BG"])
+        cols = ("created", "id", "state", "lines", "total")
+        self._tree = ttk.Treeview(self._tree_frame, columns=cols, show="headings", height=8)
+        for k, h, w in (("created", "Datum", 130), ("id", "Auftrag", 200), ("state", "Status", 170),
+                        ("lines", "Positionen", 80), ("total", "Betrag", 110)):
+            self._tree.heading(k, text=h)
+            self._tree.column(k, width=w, anchor="w")
+        sb = ttk.Scrollbar(self._tree_frame, orient="vertical", command=self._tree.yview)
+        self._tree.configure(yscrollcommand=sb.set)
+        self._tree.grid(row=0, column=0, sticky="ew")
+        sb.grid(row=0, column=1, sticky="ns")
+        self._tree_frame.columnconfigure(0, weight=1)
+        self._p.after(1500, self._auto)
+
+    def _auto(self):
+        try:
+            if self._visible():
+                self.refresh()
+        finally:
+            self._p.after(self.REFRESH_MS, self._auto)
+
+    def _toggle(self):
+        self._open = not self._open
+        if self._open:
+            self._tree_frame.grid(row=1, column=0, sticky="ew", pady=(2, 0))
+        else:
+            self._tree_frame.grid_remove()
+
+    def refresh(self):
+        if self._busy:
+            return
+        import config as _cfg
+        cfg = _cfg.CONNECTIONS.get("conrad_mirakl", {})
+        if not (cfg.get("host") or "").strip() or not (cfg.get("api_key") or "").strip():
+            self._render_error("kein Zugang eingetragen (Konfiguration → conrad_mirakl)")
+            return
+        self._busy = True
+        self._info.config(text="lädt …")
+        from lib import conrad_orders as co
+
+        def _t():
+            try:
+                res, err = co.fetch_orders(cfg), None
+            except Exception as exc:
+                res, err = None, str(exc)
+            self._p.after(0, lambda: self._done(res, err))
+        threading.Thread(target=_t, daemon=True).start()
+
+    def _clear(self):
+        for w in self._strip.winfo_children():
+            w.destroy()
+
+    def _render_error(self, msg: str):
+        self._clear()
+        tk.Label(self._strip, text=msg, bg=self._c["BG2"], fg=self._c["RED"], font=_FONT_SM).pack(side="left")
+        self._info.config(text="")
+
+    def _done(self, res, err):
+        from lib import conrad_orders as co
+        self._busy = False
+        if err:
+            self._render_error(err[:160])
+            return
+        c = self._c
+        colors = {"todo": c.get("YELLOW", "#e0b000"), "ok": c["GREEN"], "bad": c["RED"], "run": c["FG"]}
+        self._clear()
+        parts = co.summary_parts(res["by_state"])
+        if not parts:
+            tk.Label(self._strip, text="keine Aufträge in den letzten 30 Tagen", bg=c["BG2"], fg=c["FG_DIM"],
+                     font=_FONT_SM).pack(side="left")
+        for i, (text, grp) in enumerate(parts):
+            if i:
+                tk.Label(self._strip, text="·", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).pack(side="left", padx=4)
+            tk.Label(self._strip, text=text, bg=c["BG2"], fg=colors.get(grp, c["FG"]),
+                     font=("Segoe UI Semibold", 9)).pack(side="left")
+        from datetime import datetime
+        self._info.config(text=f"{res['total']} gesamt · Stand {datetime.now():%H:%M}")
+        self._tree.delete(*self._tree.get_children())
+        for o in res["orders"][:300]:
+            self._tree.insert("", "end", values=(co._local(o["created"]), o["id"], co.state_label(o["state"]),
+                                                 o["lines"], o["total"]))
+
+
 class PortaleTab:
     def __init__(self, parent: tk.Frame, app, colors: dict):
         self._parent, self._app, self._C = parent, app, colors
@@ -277,6 +382,8 @@ class PortaleTab:
                      ("Voreinstellungen exportieren (CSV)", self._conrad_presets),
                      ("Prüfbericht Gruppen-Zuordnung öffnen", self._conrad_report)])
 
+        self._orders = OrderStrip(self._conrad.strip_frame, app, c, self._conrad_visible)
+
         # Kaufland
         f = tk.Frame(self._nb, bg=c["BG"])
         self._nb.add(f, text="  Kaufland  ")
@@ -297,6 +404,12 @@ class PortaleTab:
         from lib.ebay_tab import EbayTab
         self._ebay_tab = EbayTab(f, app, colors)
         self._nb.bind("<<NotebookTabChanged>>", self._on_sub_change)
+
+    def _conrad_visible(self) -> bool:
+        try:
+            return self._nb.index(self._nb.select()) == 0 and bool(self._parent.winfo_viewable())
+        except Exception:
+            return False
 
     def _on_sub_change(self, _e=None):
         if self._nb.index(self._nb.select()) == 3:

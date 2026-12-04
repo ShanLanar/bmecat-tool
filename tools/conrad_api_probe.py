@@ -77,6 +77,7 @@ def main():
         a_h2 = call("05_attributes_hierarchy_code", "/api/products/attributes", {"hierarchy_code": leaf})
     v = call("06_values_lists", "/api/values_lists")
     offers = call("07_offers", "/api/offers", {"max": 100})            # nur lesen: aktuell eingestellte Angebote
+    orders = call("08_orders", "/api/orders", {"max": 20})             # nur lesen: Aufträge (Leserecht nötig)
     # ── Auswertung der Antworten (klein, zum Hochladen) ──────────────────────
     import collections
     from lib.conrad_spec_api import parse_hierarchies, parse_attributes, parse_value_lists
@@ -109,6 +110,12 @@ def main():
         lines.append(f"     Kategorien der Angebote (erste Seite): {cc.most_common(8)}")
         if ol and isinstance(ol[0], dict):
             lines.append("     Felder eines Angebots: " + ", ".join(sorted(ol[0])[:40]))
+    if isinstance(orders, dict):
+        olst = find_list(orders, "orders")
+        lines.append(f"OR11 (Aufträge): insgesamt {orders.get('total_count', len(olst))}, Status der ersten Seite: "
+                     f"{dict(collections.Counter(o.get('order_state') for o in olst if isinstance(o, dict)))}")
+        if olst and isinstance(olst[0], dict):
+            lines.append("     Felder eines Auftrags: " + ", ".join(sorted(olst[0])[:40]))
     summary = "\n".join(lines)
     print("\n" + summary)
     with open(os.path.join(out, "00_zusammenfassung.txt"), "w", encoding="utf-8") as f:
