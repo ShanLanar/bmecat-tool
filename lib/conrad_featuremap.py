@@ -92,7 +92,7 @@ def classify_feature(score: float, coverage: float, c: float = 1.0, r: float = 1
 
 
 def classify_value(score: float) -> str:
-    return "SICHER" if score >= 0.9 else ("PRÜFEN" if score >= 0.75 else "KEIN TREFFER")
+    return "SICHER" if score >= 0.9 else ("PRÜFEN" if score >= 0.85 else "KEIN TREFFER")
 
 
 # ── Merkmale ─────────────────────────────────────────────────────────────────
@@ -176,6 +176,9 @@ def map_features(spec: dict, stats: dict, builtin: dict, manual: dict, matcher: 
 
 # ── Werte ────────────────────────────────────────────────────────────────────
 
+_SUFFIX = {"farben", "farbe", "farbig", "kappe", "schaft"}
+
+
 def _nums(s: str) -> tuple:
     s = re.sub(r"\d+\s*%", " ", s)                         # '100 %' ist keine Typzahl
     return tuple(sorted(re.findall(r"\d+(?:[.,]\d+)?", s)))
@@ -186,6 +189,7 @@ class ListMatcher:
         self.values = values
         self.fold = [_fold(v).strip() for v in values]
         self.exact = {f: v for f, v in zip(self.fold, values)}
+        self.squash = {re.sub(r"[\s\-_]", "", f): v for f, v in zip(self.fold, values)}
         self.grams = defaultdict(list)
         for i, f in enumerate(self.fold):
             for g in {f[j:j + 3] for j in range(max(1, len(f) - 2))}:
@@ -195,11 +199,19 @@ class ListMatcher:
         f = _fold(value).strip()
         if f in self.exact:
             return self.exact[f], 1.0
+        if re.sub(r"[\s\-_]", "", f) in self.squash:               # "dunkel blau" = "Dunkelblau"
+            return self.squash[re.sub(r"[\s\-_]", "", f)], 1.0
         if re.search(r"[/,;+&]|\bund\b|\boder\b", f):          # Mehrfachwerte nicht raten
             return "", 0.0
-        pre = [v for v, lf in zip(self.values, self.fold) if len(lf) >= 4 and f.startswith(lf)]
-        if len(pre) == 1:                                        # "silberfarben" → "Silber"
+        pre = [v for v, lf in zip(self.values, self.fold)
+               if len(lf) >= 4 and f.startswith(lf) and (not f[len(lf)].isalpha() or f[len(lf):] in _SUFFIX)]
+        if len(pre) == 1:                                        # "silberfarben" → "Silber", "Edelstahl (1.4408)" → "Edelstahl"
             return pre[0], 0.9
+        ft = set(re.findall(r"[a-z0-9]+", f))
+        sup = [v for v, lf in zip(self.values, self.fold)
+               if ft and ft < set(re.findall(r"[a-z0-9]+", lf)) and len(set(re.findall(r"[a-z0-9]+", lf)) - ft) <= 1]
+        if len(sup) == 1:                                        # "A4 quer" → "DIN A4 quer", "EN 20345" → "EN ISO 20345"
+            return sup[0], 0.88
         nums = _nums(f)
         hits: Counter = Counter()
         for g in {f[j:j + 3] for j in range(max(1, len(f) - 2))}:
@@ -212,7 +224,9 @@ class ListMatcher:
             s = difflib.SequenceMatcher(None, f, self.fold[i]).ratio()
             if s > bs:
                 best, bs = self.values[i], s
-        return best, round(bs, 3)
+        if bs < 0.85:                                            # unscharfe Treffer erst ab 0.85 und nie als sicher
+            return "", round(bs, 3)
+        return best, min(bs, 0.89)
 
 
 def map_values(spec: dict, stats: dict, features: dict, manual_values: dict, max_list: int = 3000,
@@ -237,7 +251,7 @@ def map_values(spec: dict, stats: dict, features: dict, manual_values: dict, max
             if val.lower() in exact_low or (key, val.lower()) in manual_values or ("*", val.lower()) in manual_values:
                 continue
             target, sc = lm.best(val)
-            out.append({"feature": stats[key]["name"], "value": val, "count": n, "target": target if sc >= 0.75 else "",
+            out.append({"feature": stats[key]["name"], "value": val, "count": n, "target": target if sc >= 0.85 else "",
                         "score": sc, "status": classify_value(sc)})
     return out
 
