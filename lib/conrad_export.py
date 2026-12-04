@@ -440,6 +440,18 @@ class Converter:
         return row, gaps, group
 
 
+def preset_rows() -> list:
+    """Alle eingebauten Umsetzungen des Conrad-Konverters: [(bereich, alt, neu)] – zum Einsehen/Exportieren."""
+    rows = [("Merkmal → Conrad-Etikett", k, v) for k, v in _FEATURE_LABEL.items()]
+    rows += [("Verkaufsmengeneinheit (UN/CEFACT-Code → Conrad)", k, v) for k, v in _BASEUNIT.items()]
+    rows += [("Einheit der Inhaltsmenge (Freitext → Conrad)", k, v) for k, v in _CONTENT_UNIT.items()]
+    rows += [("Steuersatz % → Umsatzsteuerklasse", str(k), v) for k, v in _TAX.items()]
+    rows += [("Herkunftsland (ISO/Text → Conrad)", k, v) for k, v in _COUNTRY.items()]
+    rows += [("Herkunftsregion (Bundesland-Nr. → Conrad)", k, v) for k, v in _REGION.items()]
+    rows += [("Produktsicherheit Land (Text → ISO)", k, v) for k, v in _SAFETY_ISO.items()]
+    return rows
+
+
 def load_feature_map(base_dir: str) -> dict:
     """channels/conrad_feature_map.csv (feature;label) → {merkmal: conrad-etikett}."""
     path = os.path.join(base_dir, "channels", "conrad_feature_map.csv")

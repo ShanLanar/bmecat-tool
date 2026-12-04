@@ -96,13 +96,13 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
     # ── H11: Kategoriebaum ───────────────────────────────────────────────────
     hier = parse_hierarchies(client.get_json("/api/hierarchies"))
     if not hier:
-        raise ValueError("H11 lieferte keine Kategorien – Sondierungslauf starten: py tools\\conrad_api_probe.py")
+        raise ValueError("Conrad lieferte keinen Kategoriebaum – Sondierungslauf starten: py tools\\conrad_api_probe.py")
     by_code = {h["code"]: h for h in hier}
     children = {}
     for h in hier:
         children.setdefault(h["parent"], []).append(h["code"])
     leaves = [h for h in hier if not children.get(h["code"])]
-    p(f"H11: {len(hier)} Kategorien, davon {len(leaves)} Blätter (Produktgruppen)")
+    p(f"Conrad: Kategoriebaum geladen – {len(hier)} Kategorien, davon {len(leaves)} Produktgruppen")
 
     def path_of(code: str) -> list:
         out, seen = [], set()
@@ -114,7 +114,7 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
 
     # ── PM11: Attribute ──────────────────────────────────────────────────────
     attrs_all = parse_attributes(client.get_json("/api/products/attributes"))
-    p(f"PM11: {len(attrs_all)} Attribute (ohne Filter)")
+    p(f"Conrad: Attribut-Definitionen geladen – {len(attrs_all)} Einträge")
     by_hier: dict = {}
     for a in attrs_all:
         by_hier.setdefault(a["hierarchy"], []).append(a)
@@ -123,7 +123,7 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
     leaf_attrs: dict = {}
     if need_per_leaf:
         todo = leaves[:limit] if limit else leaves
-        p(f"PM11 je Kategorie: {len(todo)} Abfragen …")
+        p(f"Conrad: Attribute je Produktgruppe laden – {len(todo)} Abfragen …")
         for i, h in enumerate(todo, 1):
             got = None
             for param in ("hierarchy", "hierarchy_code"):
@@ -171,7 +171,7 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
             if key:                          # DISABLED → nicht zulässig
                 cat[key].append(code)
         categories[group] = cat
-    p(f"Spezifikation: {len(categories)} Produktgruppen, {len(attributes)} Attribute")
+    p(f"Conrad: Spezifikation aufgebaut – {len(categories)} gültige Produktgruppen, {len(attributes)} Attribute")
 
     # ── VL11: Wertelisten ────────────────────────────────────────────────────
     vl = parse_value_lists(client.get_json("/api/values_lists"))
@@ -182,7 +182,7 @@ def build_spec(client, progress_cb=None, per_hierarchy: bool = False, limit: int
         if lc and lc in vl and code in used:     # Listen nur für Pflicht-/empfohlene Attribute (Größe)
             lists[code] = vl[lc]
         a["n_values"] = len(lists.get(code, []))
-    p(f"VL11: {len(vl)} Wertelisten, {len(lists)} davon an Attribute gebunden")
+    p(f"Conrad: Wertelisten geladen – {len(vl)} Listen, {len(lists)} davon für Pflicht-/empfohlene Attribute übernommen")
     return {"template": "Mirakl-API", "source": "api", "created": datetime.now().isoformat(timespec="seconds"),
             "attributes": attributes, "categories": categories, "lists": lists, "category_codes": codes}
 
@@ -195,10 +195,14 @@ def refresh_spec(base_dir: str, cfg: dict, progress_cb=None) -> dict:
     from lib.mirakl_api import MiraklClient
     path = os.path.join(base_dir, "channels", "conrad_spec.json")
     old = cs.load_spec(path) if os.path.exists(path) else None
-    spec = build_spec(MiraklClient(cfg, timeout=600), progress_cb=progress_cb)
+    p = progress_cb or (lambda m, **kw: None)
+    client = MiraklClient(cfg, timeout=600)
+    p(f"Conrad: Spezifikation wird von {client.base} geladen (Produktgruppen, Pflichtfelder, erlaubte Werte) …")
+    spec = build_spec(client, progress_cb=progress_cb)
     if os.path.exists(path):
         shutil.copy2(path, path + ".bak")
     cs.save_spec(spec, path)
+    p("Conrad: Spezifikation gespeichert – channels\\conrad_spec.json")
     diff = cs.diff_specs(old, spec) if old else {}
     return {"groups": len(spec["categories"]), "attributes": len(spec["attributes"]), "path": path,
             "new_groups": len(diff.get("new_categories", [])), "removed_groups": len(diff.get("removed_categories", [])),

@@ -122,6 +122,38 @@ def save_text(base_dir: str, portal: str, kind: str, text: str) -> dict:
     return {"ok": True, "problems": [], "rows": len(rows), "conflicts": dups}
 
 
+def export_presets(base_dir: str, portal: str) -> str:
+    """Schreibt channels/<portal>_voreinstellungen.csv (eingebaute Umsetzungen + Automatik-Vorschläge) und gibt den Pfad zurück."""
+    rows = []
+    if portal == "conrad":
+        from lib import conrad_export as ce
+        rows += ce.preset_rows()
+        auto = os.path.join(base_dir, "channels", "conrad_auto_mapping.csv")
+        if os.path.exists(auto):
+            with open(auto, "r", encoding="utf-8-sig", newline="") as f:
+                for r in csv.DictReader(f, delimiter=";"):
+                    if r.get("conrad_gruppe") and r.get("status") in ("SICHER", "PRÜFEN"):
+                        rows.append((f"Kategorie → Produktgruppe (Automatik, {r['status']})",
+                                     r.get("code", ""), r["conrad_gruppe"]))
+    if not rows:
+        raise ValueError(f"Für {PORTALS.get(portal, portal)} gibt es noch keine Voreinstellungen.")
+    path = os.path.join(base_dir, "channels", f"{portal}_voreinstellungen.csv")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["bereich", "alt", "neu"])
+        w.writerows(rows)
+    return path
+
+
+def preset_lines(portal: str, kind: str) -> list:
+    """Voreinstellungen als alt;neu-Zeilen zum Einfügen in die Liste (nur Merkmale bei Conrad)."""
+    if portal == "conrad" and kind == "feature":
+        from lib import conrad_export as ce
+        return [f"{k};{v}" if ";" not in v else f'{k};"{v}"' for k, v in ce._FEATURE_LABEL.items()]
+    return []
+
+
 # ── Auswertung durch die Konverter ───────────────────────────────────────────
 
 def category_map(base_dir: str, portal: str) -> dict:

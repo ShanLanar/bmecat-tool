@@ -168,6 +168,8 @@ class _PortalPage:
             extra = []
             if portal == "conrad" and kind == "category":
                 extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
+            elif portal == "conrad" and kind == "feature":
+                extra = [("Voreinstellungen einfügen", self._insert_preset)]
             self.editors[kind] = MapEditor(f, c, portal, kind, extra)
 
     def set_status(self, text: str, color=None):
@@ -185,6 +187,12 @@ class _PortalPage:
                 res, err = None, str(exc)
             self._status.after(0, lambda: done(res, err) if done else None)
         threading.Thread(target=_t, daemon=True).start()
+
+    def _insert_preset(self, editor):
+        lines = pm.preset_lines(self._portal, editor._kind)
+        n = editor.append_lines(lines)
+        self.set_status(f"{n} voreingestellte Zuordnungen eingefügt ({len(lines) - n} standen schon in der Liste) – "
+                        "anpassen und mit Strg+S speichern.", self._c["FG"])
 
     def _insert_auto(self, editor):
         import csv
@@ -231,6 +239,7 @@ class PortaleTab:
             "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
             actions=[("Verbindung testen", self._conrad_test),
                      ("Spezifikation von Conrad laden", self._conrad_spec),
+                     ("Voreinstellungen exportieren (CSV)", self._conrad_presets),
                      ("Prüfbericht Gruppen-Zuordnung öffnen", self._conrad_report)])
 
         # Kaufland
@@ -302,6 +311,22 @@ class PortaleTab:
             self._conrad.set_status(msg, self._C["GREEN"])
         self._conrad.run_bg(work, done)
 
+    def _conrad_presets(self):
+        import config as _cfg
+        try:
+            path = pm.export_presets(_cfg.BASE_DIR, "conrad")
+        except Exception as exc:
+            messagebox.showerror("Voreinstellungen", str(exc))
+            return
+        self._conrad.set_status(f"✓ Voreinstellungen exportiert: {path}", self._C["GREEN"])
+        self._open_file(path)
+
+    def _open_file(self, path: str):
+        try:
+            os.startfile(path)                                  # Windows
+        except AttributeError:
+            subprocess.Popen(["xdg-open", path])
+
     def _conrad_report(self):
         import config as _cfg
         path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv")
@@ -309,7 +334,4 @@ class PortaleTab:
             messagebox.showinfo("Prüfbericht", "Noch kein Prüfbericht – erst einen Probelauf mit einem "
                                 "Conrad-Kundenkatalog starten.")
             return
-        try:
-            os.startfile(path)                                  # Windows
-        except AttributeError:
-            subprocess.Popen(["xdg-open", path])
+        self._open_file(path)
