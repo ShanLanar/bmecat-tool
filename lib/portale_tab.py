@@ -374,7 +374,8 @@ class PortaleTab:
             f, app, c, "conrad",
             "Conrad-Marktplatz (Mirakl). Die Listen gelten vor allen Automatiken (Gruppen-Automatik, eingebaute "
             "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
-            actions=[("Zuordnung + EAN-Abgleich (schnell)", lambda: self._conrad_autotest(True)),
+            actions=[("Kandidatenliste für Vertrieb (Excel)", self._conrad_candidates),
+                     ("Zuordnung + EAN-Abgleich (schnell)", lambda: self._conrad_autotest(True)),
                      ("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
                      ("Verbindung testen", self._conrad_test),
                      ("Spezifikation von Conrad laden", self._conrad_spec),
@@ -458,6 +459,47 @@ class PortaleTab:
                 msg += (f"  –  Änderungen: {res['new_groups']} neue, {res['removed_groups']} entfallene Gruppen, "
                         f"{res['newly_required']} neue Pflichtfelder")
             self._conrad.set_status(msg, self._C["GREEN"])
+        self._conrad.run_bg(work, done)
+
+    def _conrad_candidates(self):
+        """Artikel, die Conrad per EAN schon kennt und die wir sofort exportieren könnten → Excel für den Vertrieb."""
+        import glob
+        import config as _cfg
+        from lib import kundenkatalog as kk
+        name = "Conrad Automatik-Test"
+        path = os.path.join(kk.profile_dir(_cfg.BASE_DIR), kk._safe_name(name) + ".json")
+        prof = kk.load_profile(path) if os.path.exists(path) else json.loads(json.dumps(kk.DEFAULT_PROFILE))
+        prof.update({"name": name, "catalog_id": prof.get("catalog_id") or "CONRAD_TEST", "format": "conrad",
+                     "probelauf": True, "sources": "db", "only_mapping": False, "candidates": True})
+        if not messagebox.askyesno(
+                "Kandidatenliste",
+                "Alle aktiven PIM-Artikel mit EAN werden bei Conrad nachgeschlagen (nur lesen, je Lauf höchstens "
+                "400 Abfragen à 50 EANs; Ergebnisse werden gemerkt, weitere Läufe holen den Rest).\n\n"
+                "Danach entsteht eine Excel-Liste: Artikel, die Conrad schon führt und die wir ohne Lücken liefern "
+                "könnten.\n\nStarten?"):
+            return
+        from lib import kundenkatalog as _kk
+
+        def work(log):
+            try:
+                return _kk.generate(prof, progress_cb=log)
+            finally:
+                prof["candidates"] = False                        # Profil nicht dauerhaft im Kandidatenmodus lassen
+                try:
+                    _kk.save_profile(_cfg.BASE_DIR, prof)
+                except Exception:
+                    pass
+
+        def done(res, err):
+            if err:
+                self._conrad.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("Kandidatenliste", err)
+                return
+            f = (res or {}).get("candidates_file") or ""
+            self._conrad.set_status(f"✓ Kandidatenliste fertig: {os.path.basename(f)} – "
+                                    f"{(res or {}).get('mapped', 0)} sofort exportierbar.", self._C["GREEN"])
+            if f:
+                self._open_file(f)
         self._conrad.run_bg(work, done)
 
     def _conrad_autotest(self, only_mapping=False):

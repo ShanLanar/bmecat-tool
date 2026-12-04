@@ -629,6 +629,20 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
     cat_map = pm.category_map(_cfg.BASE_DIR, "conrad")
     if prof.get("mime_root"):
         cfg.setdefault("image_base", prof["mime_root"])
+    if prof.get("probelauf") and prof.get("candidates"):
+        # Kandidatenliste für den Vertrieb: bei Conrad bekannte (EAN) und sofort exportierbare Artikel
+        from lib import conrad_candidates as cc
+        r = cc.run(arts, spec, cfg, _cfg.BASE_DIR, _cfg.CONNECTIONS.get("conrad_mirakl", {}), lambda a: _aid(a, prof),
+                   max_calls=int(prof.get("candidates_calls") or 400), progress_cb=p)
+        import csv as _csv
+        with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
+            w = _csv.writer(f, delimiter=";")
+            w.writerow(["kennzahl", "wert"])
+            for k in ("articles", "asked", "known", "exportable"):
+                w.writerow([k, r[k]])
+        p(f"  Excel: {r['path']}", tag="ok")
+        return {"articles": r["articles"], "groups": 0, "mapped": r["exportable"], "tree": None, "excluded": r["articles"] - r["exportable"],
+                "candidates_file": r["path"]}
     maps = cm.load_category_mappings(_cfg.BASE_DIR)
     emaps = cm.load_eclass_mappings(_cfg.BASE_DIR)
     if not maps and not emaps and (cfg.get("automap") or ce.DEFAULTS["automap"]).lower() == "off":
