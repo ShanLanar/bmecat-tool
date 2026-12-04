@@ -670,6 +670,17 @@ def render_conrad(prof: dict, arts: list, tree, out_path: str, p: Callable) -> d
             return auto[("ECLASS:" + grp).upper()]
         return ""
 
+    if mode != "off":
+        from lib import conrad_featuremap as fmz
+        fres = fmz.automap(arts, spec, category_for, ce._FEATURE_LABEL,
+                           {k.lower(): v for k, v in cfg["feature_map"].items()}, cfg["value_map"], p)
+        fmz.write_reports(fres, _cfg.BASE_DIR)
+        p("  Prüfberichte: channels\\conrad_auto_merkmale.csv, channels\\conrad_auto_werte.csv "
+          "(Einträge im Reiter Portale überstimmen die Automatik)", tag="dim")
+        fm, vm = fmz.usable(fres, "sure" if mode == "sure" else "on")
+        cfg["feature_map"] = {**fm, **cfg["feature_map"]}
+        cfg["value_map"] = {**vm, **cfg["value_map"]}
+
     res = ce.convert_all(arts, spec, cfg, category_for, lambda a: _aid(a, prof), p)
     if prof.get("probelauf"):
         # Probelauf: keine Importdatei, nur Auswertung (out_path = Zusammenfassung je Produktgruppe)

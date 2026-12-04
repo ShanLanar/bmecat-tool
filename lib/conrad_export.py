@@ -394,7 +394,7 @@ class Converter:
                 from lib.portal_maps import map_value
                 val = map_value(self.value_map, name, val)
             label = self.feature_label.get(name.lower(), name)
-            code = self.label_code.get(_norm(label))
+            code = label if label in self.attrs else self.label_code.get(_norm(label))   # Ziel darf auch ein Attribut-Code sein
             if not code or code in used or (applicable and code not in applicable):
                 continue
             unit_code = code + "__UNIT"

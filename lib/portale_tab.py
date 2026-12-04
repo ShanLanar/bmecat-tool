@@ -131,9 +131,19 @@ class MapEditor:
         return True
 
     def append_lines(self, lines: list):
-        have = {l.split(";")[0].strip().lower() for l in self._text.get("1.0", "end-1c").splitlines()
-                if l.strip() and not l.startswith("#")}
-        add = [l for l in lines if l.split(";")[0].strip().lower() not in have]
+        import csv
+        nkey = pm.KINDS[self._kind][1] - 1            # Schlüsselspalten: alle außer der letzten (Ziel)
+
+        def key(line):
+            cells = next(csv.reader([line], delimiter=";", quotechar='"'), [])
+            return tuple(c.strip().lower() for c in cells[:nkey])
+        have = {key(l) for l in self._text.get("1.0", "end-1c").splitlines() if l.strip() and not l.startswith("#")}
+        add = []
+        for l in lines:
+            k = key(l)
+            if k not in have:
+                have.add(k)
+                add.append(l)
         if add:
             self._text.insert("end", ("" if self._text.get("end-2c", "end-1c") == "\n" else "\n") + "\n".join(add) + "\n")
             self._text.see("end")
@@ -169,7 +179,10 @@ class _PortalPage:
             if portal == "conrad" and kind == "category":
                 extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
             elif portal == "conrad" and kind == "feature":
-                extra = [("Voreinstellungen einfügen", self._insert_preset)]
+                extra = [("Voreinstellungen einfügen", self._insert_preset),
+                         ("Automatik-Vorschläge einfügen", self._insert_auto)]
+            elif portal == "conrad" and kind == "value":
+                extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
             self.editors[kind] = MapEditor(f, c, portal, kind, extra)
 
     def set_status(self, text: str, color=None):
@@ -194,10 +207,20 @@ class _PortalPage:
         self.set_status(f"{n} voreingestellte Zuordnungen eingefügt ({len(lines) - n} standen schon in der Liste) – "
                         "anpassen und mit Strg+S speichern.", self._c["FG"])
 
+    _AUTO_FILES = {"category": ("conrad_auto_mapping.csv", "Gruppen-Zuordnung"),
+                   "feature": ("conrad_auto_merkmale.csv", "Merkmal-Zuordnung"),
+                   "value": ("conrad_auto_werte.csv", "Wert-Zuordnung")}
+
+    @staticmethod
+    def _q(x: str) -> str:
+        return f'"{x}"' if ";" in x else x
+
     def _insert_auto(self, editor):
         import csv
         import config as _cfg
-        path = os.path.join(_cfg.BASE_DIR, "channels", "conrad_auto_mapping.csv")
+        kind = editor._kind
+        fname, title = self._AUTO_FILES[kind]
+        path = os.path.join(_cfg.BASE_DIR, "channels", fname)
         if not os.path.exists(path):
             messagebox.showinfo("Automatik-Vorschläge",
                                 "Noch kein Prüfbericht vorhanden. Erst einen Probelauf mit einem Conrad-Kundenkatalog "
@@ -206,17 +229,25 @@ class _PortalPage:
         lines = []
         with open(path, "r", encoding="utf-8-sig", newline="") as f:
             for r in csv.DictReader(f, delimiter=";"):
-                if r.get("conrad_gruppe") and r.get("status") in ("SICHER", "PRÜFEN") and r.get("code"):
-                    g = r["conrad_gruppe"]
-                    lines.append(f'{r["code"]};"{g}"' if ";" in g else f'{r["code"]};{g}')
+                if r.get("status") not in ("SICHER", "PRÜFEN"):
+                    continue
+                if kind == "category" and r.get("conrad_gruppe") and r.get("code"):
+                    lines.append(f'{r["code"]};{self._q(r["conrad_gruppe"])}')
+                elif kind == "feature" and r.get("conrad_ziel") and r.get("merkmal"):
+                    lines.append(f'{self._q(r["merkmal"])};{self._q(r["conrad_ziel"])}')
+                elif kind == "value" and r.get("conrad_wert") and r.get("wert"):
+                    lines.append(f'{self._q(r["merkmal"])};{self._q(r["wert"])};{self._q(r["conrad_wert"])}')
         if not lines:
             messagebox.showinfo("Automatik-Vorschläge", "Keine Treffer im Prüfbericht.")
             return
         if not messagebox.askyesno(
                 "Automatik-Vorschläge einfügen",
-                f"{len(lines)} Vorschläge als feste Zuordnung einfügen?\n\nNach dem Speichern gelten sie als "
-                "manuell und werden von der Automatik nicht mehr verändert – Sie können sie vorher korrigieren."):
+                f"{len(lines)} Vorschläge ({title}) als feste Zuordnung einfügen?\n\nNach dem Speichern gelten sie als "
+                "manuell und werden von der Automatik nicht mehr verändert – Sie können sie vorher korrigieren "
+                "(Zeile löschen oder Ziel ändern)."):
             return
+        if kind == "value":
+            lines = [l for l in lines]                       # Schlüssel (Merkmal;alt) wird beim Anhängen auf Doppelte geprüft
         n = editor.append_lines(lines)
         self.set_status(f"{n} Vorschläge eingefügt – prüfen und mit Strg+S speichern.", self._c["FG"])
 
