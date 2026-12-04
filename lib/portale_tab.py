@@ -391,7 +391,9 @@ class PortaleTab:
         self._nb.add(f, text="  Kaufland  ")
         self._kaufland = _PortalPage(
             f, app, c, "kaufland",
-            "Kaufland (Seller-API). Die Listen werden schon jetzt gepflegt; Konverter und API-Anbindung folgen.")
+            "Kaufland (Seller API). Verbindung: Konfiguration → kaufland_api (Client-Key + Secret-Key aus dem Seller-Portal, "
+            "Shop-Einstellungen → API). Die Listen werden schon jetzt gepflegt; Konverter und Anbindung folgen.",
+            actions=[("Verbindung testen", self._kaufland_test)])
 
         # Netto
         f = tk.Frame(self._nb, bg=c["BG"])
@@ -460,6 +462,21 @@ class PortaleTab:
                         f"{res['newly_required']} neue Pflichtfelder")
             self._conrad.set_status(msg, self._C["GREEN"])
         self._conrad.run_bg(work, done)
+
+    def _kaufland_test(self):
+        import config as _cfg
+        from lib.connection_test import _test_kaufland
+
+        def work(log):
+            return _test_kaufland("kaufland_api", _cfg.CONNECTIONS.get("kaufland_api", {}))
+
+        def done(res, err):
+            if err or not res:
+                self._kaufland.set_status(f"Fehler: {err}", self._C["RED"])
+            else:
+                self._kaufland.set_status(("✓ " if res.ok else "✗ ") + res.message,
+                                          self._C["GREEN"] if res.ok else self._C["RED"])
+        self._kaufland.run_bg(work, done)
 
     def _conrad_candidates(self):
         """Artikel, die Conrad per EAN schon kennt und die wir sofort exportieren könnten → Excel für den Vertrieb."""
