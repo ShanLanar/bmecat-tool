@@ -367,3 +367,8 @@ ARTICLE_THRESHOLDS = {
     "werkstatt.xml":           10000,
     "werkzeugtechnik.xml":     40000,
 }
+
+
+# ── Eigene Absenderdaten für die openTRANS-Vorschau der Aufträge (Reiter Portale → Aufträge) ──────────────────
+# Erscheinen als Lieferant (supplier) in der Bestell-Vorschau. Nur Anzeige, es wird nichts gesendet.
+OPENTRANS_SUPPLIER = {"id": "", "name": "", "street": "", "zip": "", "city": "", "country": "DE"}

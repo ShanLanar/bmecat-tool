@@ -358,6 +358,180 @@ class OrderStrip:
                                                  o["lines"], o["total"]))
 
 
+class OrdersPage:
+    """Aufträge aller Portale (Conrad, Kaufland, eBay) – nur lesend – mit openTRANS-1.2-Vorschau des markierten Auftrags."""
+    REFRESH_MS = 5 * 60 * 1000
+
+    def __init__(self, parent: tk.Frame, app, colors: dict, is_visible):
+        self._p, self._app, self._c, self._visible = parent, app, colors, is_visible
+        self._busy, self._orders = False, []
+        c = colors
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(2, weight=1)
+        parent.rowconfigure(3, weight=1)
+
+        top = tk.Frame(parent, bg=c["BG2"], padx=10, pady=6)
+        top.grid(row=0, column=0, sticky="ew")
+        top.columnconfigure(5, weight=1)
+        tk.Label(top, text="Aufträge – nur lesend", bg=c["BG2"], fg=c["FG"], font=_FONT_HEAD).grid(row=0, column=0, padx=(0, 12))
+        tk.Label(top, text="Zeitraum:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=1)
+        self._days = tk.StringVar(value="30")
+        ttk.Combobox(top, textvariable=self._days, values=["7", "30", "90"], width=4, state="readonly").grid(row=0, column=2, padx=4)
+        tk.Label(top, text="Tage   Portal:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=3)
+        self._pf = tk.StringVar(value="Alle")
+        cb = ttk.Combobox(top, textvariable=self._pf, values=["Alle", "Conrad", "Kaufland", "eBay"], width=9, state="readonly")
+        cb.grid(row=0, column=4, padx=4)
+        cb.bind("<<ComboboxSelected>>", lambda *_: self._fill())
+        self._info = tk.Label(top, text="", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w")
+        self._info.grid(row=0, column=5, padx=10, sticky="w")
+        _btn(top, c, "↻ Aktualisieren", self.refresh, accent=True).grid(row=0, column=6)
+
+        self._strips = tk.Frame(parent, bg=c["BG"], padx=10, pady=4)
+        self._strips.grid(row=1, column=0, sticky="ew")
+
+        tf = tk.Frame(parent, bg=c["BG"])
+        tf.grid(row=2, column=0, sticky="nsew", padx=6)
+        tf.columnconfigure(0, weight=1)
+        tf.rowconfigure(0, weight=1)
+        cols = ("portal", "created", "id", "state", "lines", "total")
+        self._tree = ttk.Treeview(tf, columns=cols, show="headings", height=9)
+        for k, h, w in (("portal", "Portal", 80), ("created", "Datum", 130), ("id", "Auftrag", 220),
+                        ("state", "Status", 190), ("lines", "Pos.", 50), ("total", "Betrag", 110)):
+            self._tree.heading(k, text=h)
+            self._tree.column(k, width=w, anchor="w")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self._tree.yview)
+        self._tree.configure(yscrollcommand=sb.set)
+        self._tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        self._tree.bind("<<TreeviewSelect>>", self._select)
+
+        pv = tk.Frame(parent, bg=c["BG"])
+        pv.grid(row=3, column=0, sticky="nsew", padx=6, pady=(4, 0))
+        pv.columnconfigure(0, weight=1)
+        pv.rowconfigure(1, weight=1)
+        bar = tk.Frame(pv, bg=c["BG"])
+        bar.grid(row=0, column=0, sticky="ew")
+        tk.Label(bar, text="Vorschau openTRANS 1.2 (wird nirgendwohin gesendet)", bg=c["BG"], fg=c["FG"],
+                 font=_FONT_HEAD).pack(side="left")
+        _btn(bar, c, "XML speichern …", self._save_xml).pack(side="right", padx=(6, 0))
+        _btn(bar, c, "Kopieren", self._copy_xml).pack(side="right")
+        self._xml = tk.Text(pv, wrap="none", font=_FONT_MONO, bg=c["BG3"], fg=c.get("FG_INPUT", c["FG"]), relief="flat",
+                            bd=4, height=12)
+        xs = ttk.Scrollbar(pv, orient="vertical", command=self._xml.yview)
+        self._xml.configure(yscrollcommand=xs.set)
+        self._xml.grid(row=1, column=0, sticky="nsew")
+        xs.grid(row=1, column=1, sticky="ns")
+        self._p.after(2000, self._auto)
+
+    # ── Laden ────────────────────────────────────────────────────────────────
+    def _auto(self):
+        try:
+            if self._visible():
+                self.refresh()
+        finally:
+            self._p.after(self.REFRESH_MS, self._auto)
+
+    def refresh(self):
+        if self._busy:
+            return
+        import config as _cfg
+        from lib import orders as od
+        self._busy = True
+        self._info.config(text="lädt …", fg=self._c["FG_DIM"])
+        days = int(self._days.get() or 30)
+
+        def _t():
+            try:
+                res, err = od.fetch_all(_cfg.CONNECTIONS, days), None
+            except Exception as exc:
+                res, err = None, str(exc)
+            self._p.after(0, lambda: self._done(res, err))
+        threading.Thread(target=_t, daemon=True).start()
+
+    def _done(self, res, err):
+        from lib import orders as od
+        self._busy = False
+        c = self._c
+        for w in self._strips.winfo_children():
+            w.destroy()
+        if err:
+            self._info.config(text=f"Fehler: {err[:120]}", fg=c["RED"])
+            return
+        self._orders = res["orders"]
+        colors = {"todo": c.get("YELLOW", "#e0b000"), "ok": c["GREEN"], "bad": c["RED"], "run": c["FG"]}
+        summ = od.summarize(self._orders)
+        for portal in ("conrad", "kaufland", "ebay"):
+            row = tk.Frame(self._strips, bg=c["BG"])
+            row.pack(fill="x", anchor="w")
+            tk.Label(row, text=f"{od.PORTAL_LABELS[portal]}:", width=10, anchor="w", bg=c["BG"], fg=c["FG_DIM"],
+                     font=("Segoe UI Semibold", 9)).pack(side="left")
+            if portal in res["errors"]:
+                tk.Label(row, text=res["errors"][portal][:150], bg=c["BG"], fg=c["RED"], font=_FONT_SM).pack(side="left")
+            elif portal in res["skipped"]:
+                tk.Label(row, text=f"nicht angebunden – {res['skipped'][portal]}", bg=c["BG"], fg=c["FG_DIM"],
+                         font=_FONT_SM).pack(side="left")
+            elif not summ.get(portal):
+                tk.Label(row, text="keine Aufträge im Zeitraum", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM).pack(side="left")
+            else:
+                for i, ((label, grp), n) in enumerate(sorted(summ[portal].items(), key=lambda kv: kv[0][1])):
+                    if i:
+                        tk.Label(row, text="·", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM).pack(side="left", padx=4)
+                    tk.Label(row, text=f"{label} {n}", bg=c["BG"], fg=colors.get(grp, c["FG"]),
+                             font=("Segoe UI Semibold", 9)).pack(side="left")
+        tk.Label(self._strips, text="Otto und Netto: noch nicht angebunden (kein Zugang / keine API).", anchor="w", bg=c["BG"],
+                 fg=c["FG_DIM"], font=_FONT_SM).pack(fill="x", anchor="w")
+        from datetime import datetime
+        self._info.config(text=f"{len(self._orders)} Aufträge · Stand {datetime.now():%H:%M}", fg=c["FG_DIM"])
+        self._fill()
+
+    def _shown(self) -> list:
+        f = self._pf.get()
+        return [o for o in self._orders if f == "Alle" or o["portal"] == f.lower()]
+
+    def _fill(self):
+        from lib import conrad_orders as co
+        self._tree.delete(*self._tree.get_children())
+        self._map = {}
+        for o in self._shown()[:500]:
+            iid = self._tree.insert("", "end", values=(o["portal"].capitalize() if o["portal"] != "ebay" else "eBay",
+                                                       co._local(o["created"]), o["id"], o["state_label"], len(o["lines"]),
+                                                       f"{o['total']:.2f} {o['currency']}"))
+            self._map[iid] = o
+
+    def _select(self, _e=None):
+        sel = self._tree.selection()
+        if not sel:
+            return
+        from lib import opentrans as ot
+        import config as _cfg
+        o = self._map.get(sel[0])
+        if not o:
+            return
+        supplier = getattr(_cfg, "OPENTRANS_SUPPLIER", None) or {"name": "Eigener Betrieb"}
+        self._xml.delete("1.0", "end")
+        self._xml.insert("1.0", ot.order_to_opentrans(o, supplier))
+        self._current = o
+
+    def _copy_xml(self):
+        try:
+            self._p.clipboard_clear()
+            self._p.clipboard_append(self._xml.get("1.0", "end-1c"))
+        except Exception:
+            pass
+
+    def _save_xml(self):
+        from tkinter import filedialog
+        o = getattr(self, "_current", None)
+        if not o:
+            messagebox.showinfo("openTRANS", "Bitte zuerst einen Auftrag markieren.")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".xml", initialfile=f"{o['portal']}_{o['id']}_opentrans.xml",
+                                            filetypes=[("XML", "*.xml")])
+        if path:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(self._xml.get("1.0", "end-1c"))
+
+
 class PortaleTab:
     def __init__(self, parent: tk.Frame, app, colors: dict):
         self._parent, self._app, self._C = parent, app, colors
@@ -367,8 +541,15 @@ class PortaleTab:
         self._nb.grid(row=0, column=0, sticky="nsew")
         c = colors
 
+        # Aufträge (alle Portale, nur lesend, openTRANS-Vorschau)
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._nb.add(f, text="  Aufträge  ")
+        self._orders_frame = f
+        self._orders_page = OrdersPage(f, app, c, self._orders_visible)
+
         # Conrad
         f = tk.Frame(self._nb, bg=c["BG"])
+        self._conrad_frame = f
         self._nb.add(f, text="  Conrad  ")
         self._conrad = _PortalPage(
             f, app, c, "conrad",
@@ -406,18 +587,25 @@ class PortaleTab:
         # eBay (alter Inhalt, unverändert)
         f = tk.Frame(self._nb, bg=c["BG"])
         self._nb.add(f, text="  eBay (alt)  ")
+        self._ebay_frame = f
         from lib.ebay_tab import EbayTab
         self._ebay_tab = EbayTab(f, app, colors)
         self._nb.bind("<<NotebookTabChanged>>", self._on_sub_change)
 
-    def _conrad_visible(self) -> bool:
+    def _selected_is(self, frame) -> bool:
         try:
-            return self._nb.index(self._nb.select()) == 0 and bool(self._parent.winfo_viewable())
+            return self._nb.select() == str(frame) and bool(self._parent.winfo_viewable())
         except Exception:
             return False
 
+    def _conrad_visible(self) -> bool:
+        return self._selected_is(self._conrad_frame)
+
+    def _orders_visible(self) -> bool:
+        return self._selected_is(self._orders_frame)
+
     def _on_sub_change(self, _e=None):
-        if self._nb.index(self._nb.select()) == 3:
+        if self._selected_is(self._ebay_frame):
             self._ebay_tab.on_tab_activated()
 
     def on_tab_activated(self):

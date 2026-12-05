@@ -57,6 +57,7 @@ _ENDPOINTS = {
 SCOPES = [
     "https://api.ebay.com/oauth/api_scope",
     "https://api.ebay.com/oauth/api_scope/sell.inventory",
+    "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly",     # Aufträge lesen (Reiter Portale → Aufträge)
 ]
 
 COMPAT_LEVEL = "1193"

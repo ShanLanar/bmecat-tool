@@ -1,0 +1,256 @@
+# lib/orders.py – Aufträge aller Portale lesen (nur lesend) und in ein gemeinsames Modell bringen
+#
+# Quellen:  Conrad (Mirakl OR11 GET /api/orders), Kaufland (GET /order-units), eBay (Trading GetOrders).
+#           Otto und Netto: noch keine Anbindung (kein Zugang bzw. keine API).
+# Gemeinsames Modell je Auftrag:
+#   portal, id, state (Roh-Status), state_label, group (todo|run|ok|bad), created (ISO), currency,
+#   total, shipping, buyer / ship_to / bill_to {name, company, street, zip, city, country, email, phone},
+#   lines [{sku, ean, title, qty, unit, vat}]  (unit = Einzelpreis wie vom Portal geliefert), note
+# Es wird nichts angenommen, versendet oder geändert.
+
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay"}
+
+
+def _f(v, default=0.0) -> float:
+    try:
+        return float(str(v).replace(",", ".")) if v not in (None, "") else default
+    except ValueError:
+        return default
+
+
+def _s(v) -> str:
+    return "" if v is None else str(v).strip()
+
+
+def _addr(a: dict) -> dict:
+    a = a or {}
+    first = _s(a.get("first_name") or a.get("firstname"))
+    last = _s(a.get("last_name") or a.get("lastname"))
+    street = " ".join(x for x in (_s(a.get("street") or a.get("street_1")), _s(a.get("house_number"))) if x)
+    if _s(a.get("street_2")):
+        street += ", " + _s(a.get("street_2"))
+    return {"name": " ".join(x for x in (first, last) if x), "company": _s(a.get("company_name") or a.get("company")),
+            "street": street, "zip": _s(a.get("postcode") or a.get("zip_code") or a.get("zip")),
+            "city": _s(a.get("city")), "country": _s(a.get("country_iso_code") or a.get("country")),
+            "email": _s(a.get("email")), "phone": _s(a.get("phone") or a.get("phone_secondary"))}
+
+
+# ── Conrad ───────────────────────────────────────────────────────────────────
+_CONRAD_STATES = {
+    "STAGING": ("In Vorbereitung", "run"), "WAITING_ACCEPTANCE": ("Wartet auf Annahme", "todo"),
+    "WAITING_DEBIT": ("Wartet auf Zahlung", "run"), "WAITING_DEBIT_PAYMENT": ("Zahlung läuft", "run"),
+    "SHIPPING": ("Versandbereit", "todo"), "SHIPPED": ("Versendet", "run"), "TO_COLLECT": ("Abholbereit", "run"),
+    "RECEIVED": ("Erhalten", "ok"), "CLOSED": ("Abgeschlossen", "ok"), "REFUSED": ("Abgelehnt", "bad"),
+    "CANCELED": ("Storniert", "bad"), "CANCELLED": ("Storniert", "bad"), "INCIDENT_OPEN": ("Reklamation offen", "bad"),
+}
+
+
+def parse_conrad(o: dict) -> dict:
+    st = _s(o.get("order_state")).upper()
+    label, grp = _CONRAD_STATES.get(st, (st or "?", "run"))
+    cust = o.get("customer") or {}
+    bill, ship = _addr(cust.get("billing_address")), _addr(cust.get("shipping_address"))
+    for a in (bill, ship):
+        if not a["name"]:
+            a["name"] = " ".join(x for x in (_s(cust.get("firstname")), _s(cust.get("lastname"))) if x)
+    buyer = dict(bill)
+    buyer["email"] = buyer["email"] or _s(o.get("customer_notification_email") or cust.get("email"))
+    lines = []
+    for ln in o.get("order_lines") or []:
+        tax = (ln.get("taxes") or [{}])[0] if isinstance(ln.get("taxes"), list) and ln.get("taxes") else {}
+        lines.append({"sku": _s(ln.get("offer_sku") or ln.get("product_sku")), "ean": "",
+                      "title": _s(ln.get("product_title")), "qty": int(_f(ln.get("quantity"), 1)),
+                      "unit": _f(ln.get("price_unit") if ln.get("price_unit") is not None else ln.get("price")),
+                      "vat": _f(tax.get("rate")) if tax else None})
+    return {"portal": "conrad", "id": _s(o.get("order_id") or o.get("commercial_id")), "state": st, "state_label": label,
+            "group": grp, "created": _s(o.get("created_date")), "currency": _s(o.get("currency_iso_code") or o.get("currency")) or "EUR",
+            "total": _f(o.get("total_price")), "shipping": _f(o.get("shipping_price")), "buyer": buyer,
+            "ship_to": ship if ship["street"] or ship["city"] else buyer, "bill_to": bill, "lines": lines,
+            "note": ""}
+
+
+def fetch_conrad(cfg: dict, days: int = 30, max_orders: int = 1000) -> list:
+    from lib.mirakl_api import MiraklClient, MiraklError, find_list
+    c = MiraklClient(cfg, timeout=60, retries=1)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out, offset = [], 0
+    while len(out) < max_orders:
+        try:
+            data = c.get_json("/api/orders", {"start_date": since, "max": 100, "offset": offset})
+        except MiraklError as e:
+            if e.status in (401, 403):
+                raise MiraklError("Conrad verweigert den Zugriff auf Aufträge (der API-Key hat kein Leserecht).", e.status)
+            raise
+        got = find_list(data, "orders")
+        out.extend(parse_conrad(o) for o in got if isinstance(o, dict))
+        offset += 100
+        total = data.get("total_count") if isinstance(data, dict) else None
+        if not got or len(got) < 100 or (total is not None and offset >= total):
+            break
+    return out
+
+
+# ── Kaufland ─────────────────────────────────────────────────────────────────
+_KAUFLAND_STATES = [("open", "Neu (15-Min-Frist)", "run"), ("need_to_be_sent", "Versandbereit", "todo"),
+                    ("sent", "Versendet", "run"), ("received", "Zugestellt", "ok"), ("returned", "Retoure", "bad"),
+                    ("cancelled", "Storniert", "bad")]
+
+
+def parse_kaufland(order_id: str, units: list) -> dict:
+    """Einheiten (Order Units) eines Kaufland-Auftrags → ein Auftrag. Preise in Cent."""
+    sts = [_s(u.get("status")).lower() for u in units]
+    state, label, grp = sts[0] if sts else "", sts[0] if sts else "?", "run"
+    for code, lab, g in _KAUFLAND_STATES:                       # frühester offener Status bestimmt den Auftrag
+        if code in sts:
+            state, label, grp = code, lab, g
+            break
+    u0 = units[0] if units else {}
+    ship, bill = _addr(u0.get("shipping_address")), _addr(u0.get("billing_address"))
+    buyer = dict(bill)
+    buyer["email"] = _s((u0.get("buyer") or {}).get("email"))
+    lines, total, shipping = [], 0.0, 0.0
+    for u in units:
+        prod = u.get("product") or {}
+        eans = prod.get("eans") or {}
+        ean = _s(next(iter(eans.values()), "")) if isinstance(eans, dict) else _s(eans[0] if eans else "")
+        net = _f(u.get("revenue_net")) / 100.0 if u.get("revenue_net") is not None else None
+        price = _f(u.get("price")) / 100.0
+        total += price
+        shipping += _f(u.get("shipping_rate")) / 100.0
+        lines.append({"sku": _s(u.get("id_offer")), "ean": ean, "title": _s(prod.get("title")), "qty": 1,
+                      "unit": net if net is not None else price, "vat": _f(u.get("vat")) if u.get("vat") is not None else None,
+                      "gross": price})
+    return {"portal": "kaufland", "id": order_id, "state": state, "state_label": label, "group": grp,
+            "created": _s(u0.get("ts_created_iso")), "currency": "EUR", "total": total + shipping, "shipping": shipping,
+            "buyer": buyer, "ship_to": ship if (ship["street"] or ship["city"]) else buyer, "bill_to": bill,
+            "lines": lines, "note": _s(u0.get("note"))}
+
+
+def fetch_kaufland(cfg: dict, days: int = 30, max_units: int = 5000) -> list:
+    from lib.kaufland_api import KauflandClient, KauflandError
+    c = KauflandClient(cfg, timeout=60, retries=1)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    by_order: dict = {}
+    n = 0
+    for code, _l, _g in _KAUFLAND_STATES:
+        try:
+            rows = c.pages("/order-units", {"status": code, "ts_created_from_iso": since}, limit=100, max_items=max_units)
+        except KauflandError as e:
+            if e.status in (401, 403):
+                raise KauflandError("Kaufland verweigert den Zugriff auf Aufträge (Keys/Berechtigung prüfen).", e.status)
+            if e.status == 400:                                     # Datumsfilter nicht akzeptiert → ohne
+                rows = c.pages("/order-units", {"status": code}, limit=100, max_items=max_units)
+            else:
+                raise
+        for u in rows:
+            if isinstance(u, dict):
+                by_order.setdefault(_s(u.get("id_order")), []).append(u)
+                n += 1
+    return [parse_kaufland(oid, us) for oid, us in by_order.items()]
+
+
+# ── eBay ─────────────────────────────────────────────────────────────────────
+
+def parse_ebay(el, ns: str) -> dict:
+    """<Order> aus Trading GetOrders → Auftrag."""
+    def t(node, path, default=""):
+        cur = node
+        for part in path.split("/"):
+            cur = cur.find(f"{{{ns}}}{part}") if cur is not None else None
+        return (cur.text or "").strip() if cur is not None and cur.text else default
+
+    status = t(el, "OrderStatus")
+    paid, shipped = t(el, "PaidTime"), t(el, "ShippedTime")
+    if status == "Cancelled":
+        label, grp = "Storniert", "bad"
+    elif shipped:
+        label, grp = "Versendet", "ok"
+    elif paid:
+        label, grp = "Bezahlt – zu versenden", "todo"
+    elif status in ("Active", "InProcess"):
+        label, grp = "Zahlung offen", "run"
+    else:
+        label, grp = status or "?", "run"
+    sa = el.find(f"{{{ns}}}ShippingAddress")
+    ship = {"name": t(sa, "Name"), "company": "", "street": ", ".join(x for x in (t(sa, "Street1"), t(sa, "Street2")) if x),
+            "zip": t(sa, "PostalCode"), "city": t(sa, "CityName"), "country": t(sa, "Country"),
+            "email": "", "phone": t(sa, "Phone")} if sa is not None else _addr({})
+    lines, email = [], ""
+    for tr in el.findall(f"{{{ns}}}TransactionArray/{{{ns}}}Transaction"):
+        email = email or t(tr, "Buyer/Email")
+        price = tr.find(f"{{{ns}}}TransactionPrice")
+        vat = t(tr, "Taxes/TaxDetails/TaxPercent")
+        lines.append({"sku": t(tr, "Item/SKU") or t(tr, "Item/ItemID"), "ean": "", "title": t(tr, "Item/Title"),
+                      "qty": int(_f(t(tr, "QuantityPurchased"), 1)), "unit": _f(price.text if price is not None else 0),
+                      "vat": _f(vat) if vat else None})
+    cur_el = el.find(f"{{{ns}}}Total")
+    buyer = dict(ship)
+    buyer["email"] = email
+    return {"portal": "ebay", "id": t(el, "OrderID"), "state": status, "state_label": label, "group": grp,
+            "created": t(el, "CreatedTime"), "currency": (cur_el.get("currencyID") if cur_el is not None else "") or "EUR",
+            "total": _f(cur_el.text if cur_el is not None else 0), "shipping": _f(t(el, "ShippingServiceSelected/ShippingServiceCost")),
+            "buyer": buyer, "ship_to": ship, "bill_to": buyer, "lines": lines, "note": t(el, "BuyerCheckoutMessage")}
+
+
+def fetch_ebay(connections: dict, days: int = 30) -> list:
+    from lib import ebay_api as eb
+    _env, cfg = eb.resolve_config(connections)
+    now = datetime.now(timezone.utc)
+    frm = (now - timedelta(days=min(days, 90))).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    to = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    out, page, pages = [], 1, 1
+    while page <= pages:
+        body = (f"<CreateTimeFrom>{frm}</CreateTimeFrom><CreateTimeTo>{to}</CreateTimeTo><OrderRole>Seller</OrderRole>"
+                f"<OrderStatus>All</OrderStatus><DetailLevel>ReturnAll</DetailLevel>"
+                f"<Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>{page}</PageNumber></Pagination>")
+        root = eb.trading_call(cfg, "GetOrders", body)
+        pr = root.find(f"{{{eb._NS}}}PaginationResult")
+        if pr is not None:
+            pages = int(eb._t(pr, "TotalNumberOfPages", "1") or 1)
+        for el in root.findall(f"{{{eb._NS}}}OrderArray/{{{eb._NS}}}Order"):
+            out.append(parse_ebay(el, eb._NS))
+        page += 1
+    return out
+
+
+# ── Zusammenfassung ──────────────────────────────────────────────────────────
+
+def fetch_all(connections: dict, days: int = 30, portals=("conrad", "kaufland", "ebay")) -> dict:
+    """{orders: [...neueste zuerst], errors: {portal: text}, skipped: {portal: grund}}"""
+    orders, errors, skipped = [], {}, {}
+    for p in portals:
+        try:
+            if p == "conrad":
+                cfg = connections.get("conrad_mirakl", {})
+                if not (cfg.get("host") and cfg.get("api_key")):
+                    skipped[p] = "kein Zugang eingetragen"
+                    continue
+                orders += fetch_conrad(cfg, days)
+            elif p == "kaufland":
+                cfg = connections.get("kaufland_api", {})
+                if not (cfg.get("client_key") and cfg.get("secret_key")):
+                    skipped[p] = "keine Keys eingetragen"
+                    continue
+                orders += fetch_kaufland(cfg, days)
+            elif p == "ebay":
+                from lib import ebay_api as eb
+                _env, cfg = eb.resolve_config(connections)
+                if not (cfg.get("refresh_token") or "").strip():
+                    skipped[p] = "nicht angemeldet (Konfiguration → eBay-Anmeldung)"
+                    continue
+                orders += fetch_ebay(connections, days)
+        except Exception as exc:
+            errors[p] = str(exc)[:300]
+    orders.sort(key=lambda o: o["created"], reverse=True)
+    return {"orders": orders, "errors": errors, "skipped": skipped}
+
+
+def summarize(orders: list) -> dict:
+    """{portal: {(label, group): n}}"""
+    out: dict = {}
+    for o in orders:
+        out.setdefault(o["portal"], Counter())[(o["state_label"], o["group"])] += 1
+    return out
