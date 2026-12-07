@@ -36,7 +36,7 @@ _FIELDS = [
     ("conrad_leadtime", "Conrad Lieferfrist",  6, "nur Format conrad: Tage (leer = nicht befüllen)"),
     ("conrad_state",    "Conrad Angebotsstatus", 12, "nur Format conrad: Neu"),
     ("conrad_automap", "Conrad Gruppen-Automatik", 8, "sure = nur sichere Treffer (Standard, vorsichtig) | on = auch unsichere (prüfen) | off = nur manuelles Mapping"),
-    ("conrad_ean_lookup", "Conrad EAN-Abgleich", 8, "on = unsichere Kategorien per EAN im Conrad-Katalog nachschlagen (nur lesend) | off"),
+    ("conrad_ean_lookup", "Conrad EAN-Abgleich", 8, "off = Standard (Conrads Produktabfrage findet Conrad-Eigenware nicht) | on = per EAN im Conrad-Katalog nachschlagen (nur lesend)"),
     ("conrad_unknown_brand", "Conrad unbekannte Marke", 8, "gap = Artikel nicht exportieren | noname = 'No Name'"),
     ("conrad_unknown_group", "Conrad unbekannte Gruppe", 10, "standard = Standard-Pflichtfelder prüfen | gap = nicht exportieren"),
     ("conrad_require_extra", "Conrad zusätzl. Pflicht", 60, "Codes (Komma), die Conrad faktisch verlangt, z.B. Product.Customs.CountryOfOrigin"),

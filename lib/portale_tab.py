@@ -813,7 +813,7 @@ class PortaleTab:
             "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
             actions=[("Kategorievorschlag …", self._conrad_suggest),
                      ("Kandidatenliste für Vertrieb (Excel)", self._conrad_candidates),
-                     ("Zuordnung + EAN-Abgleich (schnell)", lambda: self._conrad_autotest(True)),
+                     ("Zuordnung berechnen (schnell)", lambda: self._conrad_autotest(True)),
                      ("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
                      ("Verbindung testen", self._conrad_test),
                      ("Spezifikation von Conrad laden", self._conrad_spec),
