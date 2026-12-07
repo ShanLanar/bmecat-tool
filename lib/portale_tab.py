@@ -632,7 +632,7 @@ class OrdersPage:
         tk.Label(top, text="Aufträge – nur lesend", bg=c["BG2"], fg=c["FG"], font=_FONT_HEAD).grid(row=0, column=0, padx=(0, 12))
         tk.Label(top, text="Zeitraum:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=1)
         self._days = tk.StringVar(value="30")
-        ttk.Combobox(top, textvariable=self._days, values=["7", "30", "90"], width=4, state="readonly").grid(row=0, column=2, padx=4)
+        ttk.Combobox(top, textvariable=self._days, values=["7", "30", "90", "365"], width=4, state="readonly").grid(row=0, column=2, padx=4)
         tk.Label(top, text="Tage   Portal:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=3)
         self._pf = tk.StringVar(value="Alle")
         cb = ttk.Combobox(top, textvariable=self._pf, values=["Alle", "Conrad", "Kaufland", "eBay"], width=9, state="readonly")

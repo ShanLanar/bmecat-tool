@@ -81,6 +81,18 @@ def main():
     eans = [a for a in sys.argv[1:] if a.isdigit()]
     prods = call("09_products_by_ean", "/api/products",                # nur lesen: Conrad-Katalog per EAN (P31)
                  {"product_references": ",".join(f"EAN|{e}" for e in eans)}) if eans else None
+    variants = []
+    if eans:                                                           # Schreibweisen/Wege, falls EAN|… nichts findet
+        e0 = eans[0]
+        for name, path, params in (
+                ("09b_ean14", "/api/products", {"product_references": "EAN|" + e0.zfill(14)}),
+                ("09c_gtin", "/api/products", {"product_references": "GTIN|" + e0}),
+                ("09d_mpn_leer", "/api/products", {"product_references": "EAN|" + e0, "with_variants": "true"}),
+                ("09e_offers_pro_produkt", "/api/products/offers", {"product_references": "EAN|" + e0}),
+                ("09f_offers_product_ids", "/api/products/offers", {"product_ids": "EAN|" + e0})):
+            d = call(name, path, params)
+            n = len(find_list(d, "products")) if isinstance(d, dict) else 0
+            variants.append(f"{name}: {n} Produkt(e)")
     # ── Auswertung der Antworten (klein, zum Hochladen) ──────────────────────
     import collections
     from lib.conrad_spec_api import parse_hierarchies, parse_attributes, parse_value_lists
@@ -125,6 +137,8 @@ def main():
         if pl and isinstance(pl[0], dict):
             lines.append("     Felder eines Produkts: " + ", ".join(sorted(pl[0])[:40]))
             lines.append("     Beispiel Kategorie-Felder: " + str({k: pl[0][k] for k in pl[0] if "categor" in k.lower()}))
+    if variants:
+        lines.append("Varianten der Produktabfrage: " + "; ".join(variants))
     summary = "\n".join(lines)
     print("\n" + summary)
     with open(os.path.join(out, "00_zusammenfassung.txt"), "w", encoding="utf-8") as f:
