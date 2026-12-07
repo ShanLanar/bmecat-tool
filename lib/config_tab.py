@@ -395,6 +395,38 @@ Die Zeilen werden in diese Datei gemischt; andere Einträge bleiben.
     ),
     (
         """\
+postprocess_features_global.csv""",
+        """\
+Globale Zusatz-Features (an alle Artikel)""",
+        """\
+Features (FNAME/FVALUE)""",
+        """\
+Hängt ein fehlendes Feature mit festem Wert an JEDEN Artikel – oder an alle
+eines Lieferanten bzw. Musters –, ohne Artikelnummern aufzulisten.
+
+Spalten (Semikolon, UTF-8):
+  scope   – alle  |  Lieferantenkürzel (z. B. BRG = product_id beginnt
+            mit BRG)  |  Muster mit * oder ? (auf product_id/supplier_pid,
+            z. B. SOC* oder *GRATIS*)
+  fname   – Feature-Name, z. B. Garantie
+  fvalue  – Wert, z. B. 24 Monate
+  funit   – Einheit (optional; Maße/Gewicht werden auf mm/kg vereinheitlicht)
+  mode    – ergänzen (Standard: nur wenn das Feature fehlt oder leer ist)
+            oder ersetzen (Wert immer überschreiben)
+
+Beispiele:
+  alle;Ursprungsland;DE;;ergänzen
+  BRG;Garantie;24 Monate;;ergänzen
+  SOC*;CE-Konformität;Ja;;ersetzen
+
+Wirkt dauerhaft beim DB-Import und für bereits vorhandene Artikel über den
+Task "Zusatz-Features & Marken in DB einspielen"; außerdem im Shop-
+Postprocessing (Kundenkataloge, Exporte). Zeilen in postprocess_features.csv
+(pro Artikel) gehen vor. Kommentarzeilen beginnen mit #.
+"""
+    ),
+    (
+        """\
 postprocess_brands.csv""",
         """\
 Marken umbenennen""",
@@ -920,6 +952,16 @@ class ConfigTab:
         self._full_content = None
 
         if not os.path.exists(path):
+            tpl = os.path.join(os.path.dirname(path), "templates", os.path.basename(path))
+            if os.path.exists(tpl):                       # Vorlage anzeigen: gleich bearbeitbar, erst "Speichern" legt die Datei an
+                try:
+                    self._editor.insert("end", open(tpl, encoding="utf-8-sig", errors="replace").read())
+                except Exception:
+                    pass
+                self._editor.edit_modified(False)
+                self._dirty = False
+                self._status_lbl.config(text="Vorlage – noch nicht gespeichert (Speichern legt die Datei an)")
+                return
             self._editor.insert("end",
                 f"# Datei existiert noch nicht: {os.path.basename(path)}\n"
                 f"# Einfach Inhalt eingeben und 'Speichern' klicken.\n")

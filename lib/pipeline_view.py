@@ -102,7 +102,7 @@ PIPELINE = [
     {
         "id": "postprocess",
         "label": "Post-Processing",
-        "sub": "8 Stufen vor Export",
+        "sub": "10 Stufen vor Export",
         "color": "#e65100",
         "icon": "🔧",
         "desc": (
@@ -130,6 +130,20 @@ PIPELINE = [
                 "color": "#880e4f",
                 "desc": "Features mit bestimmten FNAMEs entfernen (z.B. interne/redaktionelle\nFelder). Wildcards: *intern*\nOptional an FVALUE gebunden: 'Be Green' nur wenn Wert=CAA017/Nein.",
                 "file": "postprocess_fname_blacklist.csv",
+            },
+            {
+                "nr": "2a",
+                "label": "Features pro Artikel",
+                "color": "#6a1b9a",
+                "desc": "Zusätzliche Features für einzelne Artikel (z.B. Länge/Breite/Höhe/Gewicht\naus einer Lieferantendatei). Gleichnamige Features werden ersetzt, neue angehängt.\nSpalten: product_id oder supplier_pid; fname; fvalue; funit.",
+                "file": "postprocess_features.csv",
+            },
+            {
+                "nr": "2b",
+                "label": "Features global",
+                "color": "#8e24aa",
+                "desc": "Ein fehlendes Feature mit festem Wert an ALLE Artikel (oder einen Lieferanten /\nein Muster) hängen, ohne Artikelnummern aufzulisten.\nSpalten: scope (alle | BRG | SOC*); fname; fvalue; funit; mode (ergänzen | ersetzen).\nWirkt dauerhaft beim DB-Import und über den Task 'Zusatz-Features & Marken in DB einspielen'.",
+                "file": "postprocess_features_global.csv",
             },
             {
                 "nr": "3",
