@@ -612,8 +612,9 @@ def import_xml(db_path: str, xml_path: str, base_dir: str,
     # sichtbar sind und der content_hash stabil bleibt.
     from lib.db_postprocess import (_load_extra_features, _apply_extra_features,
                                     apply_derived_features, _load_brand_rules,
-                                    apply_brand_rules)
+                                    apply_brand_rules, _load_global_features, apply_global_features)
     extra_by_pid, extra_by_spid = _load_extra_features(base_dir)
+    global_features = _load_global_features(base_dir)
     from lib.dimension_normalize import normalize_dimension_features
     brand_rules = _load_brand_rules(base_dir)
     dims_applied = 0
@@ -726,6 +727,9 @@ def import_xml(db_path: str, xml_path: str, base_dir: str,
             art['features'], _dst = normalize_dimension_features(art.get('features', []))
             if _dst and any(_dst.values()):
                 dims_applied += 1
+            if global_features:
+                art['features'] = apply_global_features(art.get('features', []), global_features,
+                                                        art.get('product_id') or '', pid)
             if extra_by_pid or extra_by_spid:
                 extra = (extra_by_pid.get((art.get('product_id') or '').upper())
                          or extra_by_spid.get(pid.upper()))

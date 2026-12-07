@@ -20,7 +20,8 @@ from lib.article_db import open_db, transaction, _now
 from lib.db_postprocess import (_load_extra_features, _apply_extra_features,
                                 apply_derived_features, _ORIGIN_FNAME,
                                 _load_brand_rules, rename_brand, _BRAND_FNAMES,
-                                _target_units)
+                                _target_units, _load_global_features, apply_global_features,
+                                _global_scope_matches)
 from lib.dimension_normalize import normalize_dimension_features, _carriers
 
 _FEAT_COLS = ("fname", "fvalue", "funit", "fusage", "forder",
@@ -48,6 +49,10 @@ def run(progress_cb: Callable = None, file_progress_cb: Callable = None) -> dict
     brand_rules = _load_brand_rules(_cfg.BASE_DIR)
     if brand_rules:
         p(f"Marken: {len(brand_rules)} Regeln in postprocess_brands.csv")
+    global_rules = _load_global_features(_cfg.BASE_DIR)
+    if global_rules:
+        p(f"Globale Zusatz-Features: {len(global_rules)} Regeln in postprocess_features_global.csv "
+          f"({', '.join(r[1]['fname'] for r in global_rules[:6])}{' …' if len(global_rules) > 6 else ''})")
 
     con = open_db(_cfg.DB_PATH)
     try:
@@ -86,9 +91,10 @@ def run(progress_cb: Callable = None, file_progress_cb: Callable = None) -> dict
                 matched_keys.add(k_pid if k_pid in by_pid else k_spid)
             new_brand = rename_brand(a["manufacturer_name"] or "", a["product_id"], brand_rules) \
                 if brand_rules else None
-            if (extra or a["id"] in origin_ids or new_brand is not None
+            g_hit = any(_global_scope_matches(sc, a["product_id"], a["supplier_pid"]) for sc, _f, _m in global_rules)
+            if (extra or g_hit or a["id"] in origin_ids or new_brand is not None
                     or a["id"] in brand_feat_ids or a["id"] in dim_ids):
-                targets.append((a["id"], a["product_id"], extra or [], new_brand))
+                targets.append((a["id"], a["product_id"], extra or [], new_brand, a["supplier_pid"] or ""))
         p(f"Zusatz-Features: {len(targets)} von {len(arts)} DB-Artikeln zu prüfen "
           f"({len(origin_ids)} mit Ursprungsland, {len(dim_ids)} mit Maßen zum Vereinheitlichen"
           + (f", {len(brand_feat_ids)} mit Marke/Hersteller-Feature" if brand_rules else "") + ")")
@@ -99,12 +105,14 @@ def run(progress_cb: Callable = None, file_progress_cb: Callable = None) -> dict
         for i in range(0, len(targets), batch):
             chunk = targets[i:i + batch]
             with transaction(con):
-                for art_id, pid, extra, new_brand in chunk:
+                for art_id, pid, extra, new_brand, spid in chunk:
                     cur = [dict(r) for r in con.execute(
                         "SELECT fname, fvalue, funit, fusage, forder, fsearchable, "
                         "fselectable, value_index FROM article_features "
                         "WHERE article_id=? ORDER BY forder, id", (art_id,))]
                     new, _ = normalize_dimension_features(cur)
+                    if global_rules:
+                        new = apply_global_features(new, global_rules, pid, spid)
                     new = _apply_extra_features(new, extra) if extra else new
                     new = apply_derived_features(new)
                     if brand_rules:

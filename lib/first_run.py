@@ -35,6 +35,7 @@ TEMPLATE_FILES = [
     "supplier_config.yaml",
     "softcarrier_it_groups.csv",
     "ebay_feature_map.csv",
+    "postprocess_features_global.csv",
 ]
 
 

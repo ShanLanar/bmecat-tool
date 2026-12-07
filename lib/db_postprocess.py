@@ -315,6 +315,104 @@ def _load_extra_features(base_dir: str) -> tuple[dict, dict]:
     return by_pid, by_spid
 
 
+# ── Globale Zusatz-Features (postprocess_features_global.csv) ────────────────
+#
+# Ein fehlendes Feature mit festem Wert an JEDEN Artikel (oder an alle eines Lieferanten / Musters) hängen,
+# ohne Artikelnummern aufzulisten. Spalten:  scope ; fname ; fvalue ; funit (optional) ; mode (optional)
+#   scope  alle (oder *)        = jeder Artikel
+#          BRG                  = Artikel, deren product_id mit BRG beginnt (Lieferantenkürzel)
+#          BRG1* / *GRATIS*     = Muster auf product_id oder supplier_pid (Wildcards * ?)
+#   mode   ergänzen (Standard)  = nur wenn der Artikel das Feature nicht hat oder der Wert leer ist
+#          ersetzen             = Wert immer überschreiben
+# Gilt beim DB-Import (dauerhaft in der DB), im Task "Zusatz-Features & Marken in DB einspielen" (bestehende
+# Artikel) und im Shop-Postprocessing (Kundenkataloge, Exporte). Artikelbezogene Zeilen aus
+# postprocess_features.csv gehen vor und überschreiben diese Regeln.
+
+def _read_semicolon_csv(path: str) -> list:
+    """Semikolon-CSV mit Kommentarzeilen (#) ohne Trennzeichen-Raten (Kommas in Werten/Kommentaren sind erlaubt)."""
+    if not os.path.exists(path):
+        return []
+    lines = None
+    for enc in ('utf-8-sig', 'cp1252'):
+        try:
+            with open(path, 'r', encoding=enc, newline='') as f:
+                lines = f.read().splitlines()
+            break
+        except UnicodeDecodeError:
+            continue
+    if not lines:
+        return []
+    lines = [l for l in lines if l.strip() and not l.lstrip().startswith('#')]
+    if not lines:
+        return []
+    reader = csv.reader(lines, delimiter=';')
+    header = [h.strip().lower() for h in next(reader)]
+    return [{header[i]: (v or '').strip() for i, v in enumerate(row) if i < len(header)} for row in reader]
+
+
+def _load_global_features(base_dir: str) -> list:
+    """[(scope_upper, feature_dict, mode)] – Reihenfolge = Reihenfolge der Datei."""
+    rows = _read_semicolon_csv(os.path.join(base_dir, 'postprocess_features_global.csv'))
+    rules = []
+    for row in rows:
+        scope = (row.get('scope') or '').strip()
+        fname = (row.get('fname') or '').strip()
+        if not fname or fname.startswith('#') or scope.startswith('#'):
+            continue
+        if not scope or scope.lower() in ('alle', 'all', '*'):
+            scope = '*'
+        if fname.strip().lower() in _target_units():            # Maße/Gewicht: Einheit vereinheitlichen
+            fvalue, funit = normalize_feature_value(fname, row.get('fvalue', ''), row.get('funit', ''))
+        else:                                                    # übrige Features: Text unverändert ("24 Monate")
+            fvalue, funit = (row.get('fvalue') or '').strip(), (row.get('funit') or '').strip()
+        if not fvalue:
+            continue
+        mode = (row.get('mode') or '').strip().lower()
+        mode = 'replace' if mode in ('ersetzen', 'replace', 'überschreiben', 'ueberschreiben') else 'add'
+        feat = {'fname': fname, 'fvalue': fvalue, 'funit': funit, 'fusage': 1, 'forder': 0,
+                'fsearchable': 1, 'fselectable': 0, 'value_index': 0}
+        rules.append((scope.upper(), feat, mode))
+    if rules:
+        log.info(f"postprocess_features_global.csv: {len(rules)} globale Zusatz-Features geladen")
+    return rules
+
+
+def _global_scope_matches(scope: str, pid: str, spid: str) -> bool:
+    if scope == '*':
+        return True
+    pid, spid = (pid or '').upper(), (spid or '').upper()
+    if any(ch in scope for ch in '*?'):
+        import fnmatch
+        return fnmatch.fnmatchcase(pid, scope) or fnmatch.fnmatchcase(spid, scope)
+    return pid.startswith(scope) or pid == scope or spid == scope
+
+
+def apply_global_features(features: list, rules: list, pid: str, spid: str = "") -> list:
+    """Wendet die globalen Regeln auf die Feature-Liste eines Artikels an (siehe Kopfkommentar)."""
+    if not rules:
+        return features
+    out = [dict(f) for f in features]
+    by_name = {(f.get('fname') or '').strip().lower(): f for f in out}
+    max_order = max((int(f.get('forder') or 0) for f in out), default=0)
+    for scope, feat, mode in rules:
+        if not _global_scope_matches(scope, pid, spid):
+            continue
+        key = feat['fname'].strip().lower()
+        cur = by_name.get(key)
+        if cur is not None:
+            if mode == 'replace' or not (cur.get('fvalue') or '').strip():
+                cur['fvalue'] = feat['fvalue']
+                if feat.get('funit'):
+                    cur['funit'] = feat['funit']
+            continue
+        max_order += 1
+        nf = dict(feat)
+        nf['forder'] = max_order
+        out.append(nf)
+        by_name[key] = nf
+    return out
+
+
 def load_extra_features_by_spid(base_dir: str, prefix: str = "") -> dict:
     """
     postprocess_features.csv als {supplier_pid_lower: [(fname, fvalue, funit), ...]}
@@ -969,6 +1067,7 @@ class PostProcessor:
         self._fname_blacklist = _load_fname_blacklist(base_dir)
         self._fusage3      = _load_fusage3(base_dir)
         self._extra_by_pid, self._extra_by_spid = _load_extra_features(base_dir)
+        self._global_features = _load_global_features(base_dir)
         self._brand_rules  = _load_brand_rules(base_dir)
         self._price_rules  = _load_price_rules(base_dir)
         self._price_rule_exact, self._price_rule_wildcard = build_price_rule_index(self._price_rules)
@@ -1009,6 +1108,10 @@ class PostProcessor:
         if self.is_forced_offline(art):
             art['online'] = 0
 
+        # ── Globale Zusatz-Features (postprocess_features_global.csv) ────────
+        if self._global_features:
+            art['features'] = apply_global_features(art.get('features', []), self._global_features,
+                                                    pid, art.get('supplier_pid') or '')
         # ── Zusatz-Features (postprocess_features.csv) ───────────────────────
         extra = (self._extra_by_pid.get(pid.upper())
                  or self._extra_by_spid.get((art.get('supplier_pid') or '').upper()))

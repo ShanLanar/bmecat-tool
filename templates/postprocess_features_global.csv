@@ -1,0 +1,10 @@
+scope;fname;fvalue;funit;mode
+# Globale Zusatz-Features: ein Feature mit festem Wert an viele Artikel hängen (ohne Artikelnummern aufzulisten).
+# scope : alle  |  Lieferantenkürzel (z. B. BRG = product_id beginnt mit BRG)  |  Muster mit * ? (auf product_id oder supplier_pid)
+# mode  : ergänzen (Standard: nur wenn das Feature fehlt oder leer ist)  |  ersetzen (Wert immer überschreiben)
+# Wirkt beim DB-Import (dauerhaft), im Task "Zusatz-Features & Marken in DB einspielen" (bestehende Artikel) und in
+# Kundenkatalogen/Exporten. Artikelbezogene Zeilen in postprocess_features.csv gehen vor.
+# Beispiele (ohne # aktivieren):
+# alle;Ursprungsland;DE;;ergänzen
+# BRG;Garantie;24 Monate;;ergänzen
+# SOC*;CE-Konformität;Ja;;ersetzen
