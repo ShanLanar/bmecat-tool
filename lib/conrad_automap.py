@@ -20,7 +20,7 @@ import re
 from collections import Counter, defaultdict
 
 _STOP = {"und", "fur", "mit", "von", "der", "die", "das", "den", "dem", "ein", "eine", "im", "in", "zu", "zum",
-         "zur", "aus", "auf", "an", "bei", "als", "oder", "sonstige", "sonstiges", "sonstig", "diverse",
+         "zur", "aus", "auf", "an", "bei", "als", "oder", "sonstige", "sonstiges", "sonstig", "diverse", "din", "iso",
          "div", "inkl", "ca", "stuck", "stk", "set", "st", "x", "cm", "mm", "m", "ml", "g", "kg", "l", "pcs"}
 
 

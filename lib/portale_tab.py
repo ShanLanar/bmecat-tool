@@ -555,7 +555,8 @@ class PortaleTab:
             f, app, c, "conrad",
             "Conrad-Marktplatz (Mirakl). Die Listen gelten vor allen Automatiken (Gruppen-Automatik, eingebaute "
             "Merkmal-Zuordnung). Verbindung: Konfiguration → conrad_mirakl (URL + API-Key).",
-            actions=[("Kandidatenliste für Vertrieb (Excel)", self._conrad_candidates),
+            actions=[("Kategorievorschlag …", self._conrad_suggest),
+                     ("Kandidatenliste für Vertrieb (Excel)", self._conrad_candidates),
                      ("Zuordnung + EAN-Abgleich (schnell)", lambda: self._conrad_autotest(True)),
                      ("Automatik testen (alle PIM-Artikel)", self._conrad_autotest),
                      ("Verbindung testen", self._conrad_test),
@@ -699,6 +700,92 @@ class PortaleTab:
                 self._kaufland.set_status(("✓ " if res.ok else "✗ ") + res.message,
                                           self._C["GREEN"] if res.ok else self._C["RED"])
         self._kaufland.run_bg(work, done)
+
+    def _conrad_suggest(self):
+        """Fenster: zu einem Artikel (Titel/EAN/eigene Kategorie) die passende Conrad-Produktgruppe vorschlagen."""
+        import config as _cfg
+        from lib import conrad_suggest as cs
+        c = self._C
+        win = tk.Toplevel(self._parent)
+        win.title("Conrad – Kategorievorschlag")
+        win.configure(bg=c["BG"])
+        win.geometry("900x520")
+        win.columnconfigure(1, weight=1)
+        win.rowconfigure(6, weight=1)
+        fields = {}
+        for i, (key, label, hint) in enumerate((
+                ("title", "Artikelbezeichnung", "z. B. Briefumschlag DIN lang 100 Stück haftklebend"),
+                ("ean", "EAN (optional)", "fragt Conrads Katalog: in welcher Gruppe steht der Artikel dort schon?"),
+                ("brand", "Marke (optional)", ""),
+                ("keywords", "Schlagwörter (optional)", "Komma-getrennt, z. B. Briefumschlag, Kuvert"),
+                ("category", "Eigene Kategorie (optional)", "z. B. Versandmittel / Briefumschläge"))):
+            tk.Label(win, text=label, bg=c["BG"], fg=c["FG"], font=_FONT_SM, anchor="w").grid(row=i, column=0, padx=10, pady=3, sticky="w")
+            v = tk.StringVar()
+            e = tk.Entry(win, textvariable=v, bg=c["BG3"], fg=c.get("FG_INPUT", c["FG"]),
+                         insertbackground=c.get("FG_INPUT", c["FG"]), relief="flat", bd=3, font=_FONT)
+            e.grid(row=i, column=1, padx=6, pady=3, sticky="ew")
+            tk.Label(win, text=hint, bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w").grid(row=i, column=2, padx=6, sticky="w")
+            fields[key] = v
+        status = tk.Label(win, text="", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w")
+        status.grid(row=5, column=0, columnspan=3, padx=10, sticky="ew")
+        tree = ttk.Treeview(win, columns=("quelle", "score", "gruppe", "code"), show="headings", height=8)
+        for k, h, w in (("quelle", "Quelle", 170), ("score", "Treffer", 60), ("gruppe", "Conrad-Produktgruppe", 520), ("code", "Code", 90)):
+            tree.heading(k, text=h)
+            tree.column(k, width=w, anchor="w")
+        tree.grid(row=6, column=0, columnspan=3, sticky="nsew", padx=10, pady=6)
+        results = {}
+
+        def go(_e=None):
+            tree.delete(*tree.get_children())
+            results.clear()
+            args = {k: v.get().strip() for k, v in fields.items()}
+            if not any(args.values()):
+                status.config(text="Bitte mindestens Bezeichnung, EAN oder Kategorie eingeben.", fg=c["RED"])
+                return
+            status.config(text="sucht …", fg=c["FG_DIM"])
+
+            def work():
+                try:
+                    res, err = cs.suggest(_cfg.BASE_DIR, _cfg.CONNECTIONS.get("conrad_mirakl", {}), args["title"],
+                                          args["brand"], args["keywords"], args["category"], args["ean"]), None
+                except Exception as exc:
+                    res, err = None, str(exc)
+                win.after(0, lambda: show(res, err))
+            threading.Thread(target=work, daemon=True).start()
+
+        def show(res, err):
+            if err:
+                status.config(text=err, fg=c["RED"])
+                return
+            for r in res:
+                iid = tree.insert("", "end", values=(r["source"], f"{r['score']:.2f}" if r["score"] else "", r["group"] or r["note"], r["code"]))
+                results[iid] = r
+            status.config(text=f"{len(res)} Vorschläge – die Zeile mit 'Conrad-Katalog' ist am verlässlichsten."
+                          if res else "Keine Vorschläge.", fg=c["FG_DIM"])
+
+        def adopt():
+            sel = tree.selection()
+            r = results.get(sel[0]) if sel else None
+            cat = fields["category"].get().strip()
+            if not r or not r["group"]:
+                messagebox.showinfo("Übernehmen", "Bitte eine Zeile mit Produktgruppe markieren.", parent=win)
+                return
+            if not cat:
+                messagebox.showinfo("Übernehmen", "Zum Übernehmen bitte oben die eigene Kategorie eintragen "
+                                    "(Name oder Code Ihrer Kategorie).", parent=win)
+                return
+            line = f'{cat};"{r["group"]}"' if ";" in r["group"] else f"{cat};{r['group']}"
+            n = self._conrad.editors["category"].append_lines([line])
+            self._conrad.set_status(f"{'✓ in die Kategorien-Liste eingefügt' if n else 'steht schon in der Liste'}: {line} "
+                                    "– im Reiter Kategorien mit Strg+S speichern.", self._C["GREEN"])
+            win.destroy()
+
+        bar = tk.Frame(win, bg=c["BG"])
+        bar.grid(row=7, column=0, columnspan=3, sticky="e", padx=10, pady=(0, 8))
+        _btn(bar, c, "Vorschlag holen", go, accent=True).pack(side="left", padx=4)
+        _btn(bar, c, "Als Zuordnung übernehmen", adopt).pack(side="left", padx=4)
+        _btn(bar, c, "Schließen", win.destroy).pack(side="left", padx=4)
+        win.bind("<Return>", go)
 
     def _conrad_candidates(self):
         """Artikel, die Conrad per EAN schon kennt und die wir sofort exportieren könnten → Excel für den Vertrieb."""
