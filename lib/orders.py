@@ -140,7 +140,10 @@ def fetch_kaufland(cfg: dict, days: int = 30, max_units: int = 5000) -> list:
             rows = c.pages("/order-units", {"status": code, "ts_created_from_iso": since}, limit=100, max_items=max_units)
         except KauflandError as e:
             if e.status in (401, 403):
-                raise KauflandError("Kaufland verweigert den Zugriff auf Aufträge (Keys/Berechtigung prüfen).", e.status)
+                detail = (e.body or "").replace("\n", " ")[:160]
+                raise KauflandError(f"Kaufland: /order-units HTTP {e.status} – {detail or 'ohne Text'}. "
+                                    "Prüfen: 'Verbindung testen' im Reiter Kaufland (Keys/Signatur) und die Rechte des "
+                                    "API-Zugangs für Bestellungen.", e.status)
             if e.status == 400:                                     # Datumsfilter nicht akzeptiert → ohne
                 rows = c.pages("/order-units", {"status": code}, limit=100, max_items=max_units)
             else:
