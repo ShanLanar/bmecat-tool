@@ -60,13 +60,14 @@ def _eans_of(prod: dict) -> list:
     return [x for x in out if x]
 
 
-def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=None) -> dict:
-    """{ean: {"code","label"} oder {} wenn bei Conrad unbekannt}. Fragt nur, was nicht im Cache steht."""
+def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=None, use_cache: bool = True) -> dict:
+    """{ean: {"code","label"} oder {} wenn bei Conrad unbekannt}. Fragt nur, was nicht im Cache steht
+    (use_cache=False: immer frisch fragen und den Zwischenspeicher aktualisieren)."""
     p = progress_cb or (lambda m, **kw: None)
     cache = load_cache(base_dir)
     now = time.time()
     todo = [e for e in dict.fromkeys(eans)
-            if e not in cache or now - cache[e].get("t", 0) > CACHE_DAYS * 86400]
+            if not use_cache or e not in cache or now - cache[e].get("t", 0) > CACHE_DAYS * 86400]
     calls = 0
     total_calls = min((len(todo) + BATCH - 1) // BATCH, max_calls)
     if total_calls:

@@ -331,6 +331,7 @@ class MappingSuggestPage:
         _btn(bar, c, "Nicht bei Conrad", self._exclude).pack(side="left", padx=(0, 6))
         _btn(bar, c, "Alle sicheren übernehmen", self._take_sure).pack(side="left", padx=(0, 16))
         _btn(bar, c, "Neu berechnen", self._recompute).pack(side="right")
+        _btn(bar, c, "EAN prüfen …", self._ean_test).pack(side="right", padx=6)
         _btn(bar, c, "↻", self.load).pack(side="right", padx=6)
         self.load()
 
@@ -458,6 +459,44 @@ class MappingSuggestPage:
         if messagebox.askyesno("Nicht bei Conrad", f"{len(rows)} Kategorie(n) ({sum(r['count'] for r in rows)} Artikel) "
                                "bewusst NICHT zu Conrad schicken?"):
             self._write([(r["code"], "-") for r in rows], "nicht bei Conrad")
+
+    def _ean_test(self):
+        """Einzelne EANs direkt bei Conrad nachschlagen (zeigt, ob die Abfrage grundsätzlich funktioniert)."""
+        from tkinter import simpledialog
+        import config as _cfg
+        from lib import conrad_ean
+        from lib.mirakl_api import MiraklClient
+        txt = simpledialog.askstring("EAN prüfen", "EANs eingeben (Komma oder Leerzeichen getrennt).\n"
+                                     "Am besten Artikel nehmen, die Sie bei Conrad im Shop sicher finden:")
+        eans = [e for e in (txt or "").replace(",", " ").split() if e.isdigit()]
+        if not eans:
+            return
+        try:
+            conrad_ean.LAST_RESPONSE.clear()
+            found = conrad_ean.lookup(MiraklClient(_cfg.CONNECTIONS.get("conrad_mirakl", {}), timeout=30, retries=1),
+                                      eans, self._base(), max_calls=2, use_cache=False)
+        except Exception as exc:
+            messagebox.showerror("EAN prüfen", f"Abfrage fehlgeschlagen:\n{exc}")
+            return
+        import json as _json
+        spec_path = os.path.join(self._base(), "channels", "conrad_spec.json")
+        inv = {}
+        if os.path.exists(spec_path):
+            inv = {str(c): g for g, c in (_json.load(open(spec_path, encoding="utf-8")).get("category_codes") or {}).items()}
+        lines = []
+        for e in eans:
+            f = found.get(e) or {}
+            lines.append(f"{e}:  " + (f"bekannt – Gruppe {inv.get(str(f.get('code')), f.get('label') or f.get('code'))}" if f.get("code")
+                                      else "bei Conrad unbekannt"))
+        lr = conrad_ean.LAST_RESPONSE
+        lines.append("")
+        lines.append(f"Antwort von Conrad: Schlüssel {lr.get('keys')}, {lr.get('n')} Produkt(e) in der Antwort.")
+        if lr.get("sample"):
+            lines.append(f"Beispiel: {lr['sample']}")
+        lines.append("Kommt bei einer sicher vorhandenen EAN 'unbekannt', stimmt das Antwortformat nicht – dann bitte "
+                     "py tools\\conrad_api_probe.py <EAN> ausführen und die Datei 00_zusammenfassung.txt schicken.")
+        messagebox.showinfo("EAN prüfen", "\n".join(lines))
+        self._fill()
 
     def _recompute(self):
         self._page.set_status("Berechnung läuft – siehe Hauptlog …")
