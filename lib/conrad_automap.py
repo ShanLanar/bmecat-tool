@@ -283,7 +283,10 @@ def automap(arts: list, spec: dict, base_dir: str, manual: dict, progress_cb=Non
     matcher = Matcher(spec)
     qidf = _query_idf(todo)
     out = {}
-    for k, c in todo.items():
+    p(f"Automatik: {len(todo)} Kategorien werden mit den Conrad-Gruppen verglichen …", tag="dim")
+    for n_done, (k, c) in enumerate(todo.items(), 1):
+        if n_done % 1000 == 0:
+            p(f"Automatik: {n_done} von {len(todo)} Kategorien verglichen", tag="dim")
         label = " / ".join(c["names"])
         if _JUNK.search(c["names"][-1] if c["names"] else "") or "ohne zuordnung" in label.lower():
             res, st = [], "KEIN TREFFER"

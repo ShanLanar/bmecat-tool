@@ -169,6 +169,7 @@ class _PortalPage:
             for label, cmd in actions:
                 _btn(row, c, label, cmd).pack(side="left", padx=(0, 6))
         self._status.pack(fill="x", pady=(4, 0))
+        self._bar = ttk.Progressbar(box, mode="indeterminate", length=320)      # läuft nur während einer Aktion
 
         self.strip_frame = tk.Frame(parent, bg=c["BG"])
         self.strip_frame.grid(row=1, column=0, sticky="ew", padx=6)
@@ -195,15 +196,35 @@ class _PortalPage:
 
     def run_bg(self, work, done=None):
         """work(log) im Thread; done(result, error) im GUI-Thread."""
-        log = self._app._append_log
+        app_log = self._app._append_log
         self.set_status("Läuft …")
+        try:
+            self._bar.pack(anchor="w", pady=(3, 0))
+            self._bar.start(18)
+        except Exception:
+            pass
+
+        def log(msg, **kw):                       # Hauptlog + Fortschritt direkt im Reiter (letzte Meldung)
+            app_log(msg, **kw)
+            line = str(msg).strip().splitlines()[0][:160] if str(msg).strip() else ""
+            if line and kw.get("tag") != "err":
+                self._status.after(0, lambda l=line: self.set_status("Läuft …  " + l))
+
+        def finish(res, err):
+            try:
+                self._bar.stop()
+                self._bar.pack_forget()
+            except Exception:
+                pass
+            if done:
+                done(res, err)
 
         def _t():
             try:
                 res, err = work(log), None
             except Exception as exc:
                 res, err = None, str(exc)
-            self._status.after(0, lambda: done(res, err) if done else None)
+            self._status.after(0, lambda: finish(res, err))
         threading.Thread(target=_t, daemon=True).start()
 
     def _insert_preset(self, editor):

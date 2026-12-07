@@ -68,6 +68,9 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
     todo = [e for e in dict.fromkeys(eans)
             if e not in cache or now - cache[e].get("t", 0) > CACHE_DAYS * 86400]
     calls = 0
+    total_calls = min((len(todo) + BATCH - 1) // BATCH, max_calls)
+    if total_calls:
+        p(f"Conrad-Katalog: {len(todo)} EANs noch nicht im Zwischenspeicher – {total_calls} Abfragen …", tag="dim")
     for i in range(0, len(todo), BATCH):
         if calls >= max_calls:
             p(f"Conrad-Katalog: Abfragegrenze ({max_calls} Aufrufe) erreicht – Rest beim nächsten Lauf", tag="dim")
@@ -94,9 +97,10 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
                 found[e] = {"code": code, "label": label}
         for e in chunk:
             cache[e] = {**(found.get(e) or {}), "t": now}
+        if calls % 5 == 0 or calls == total_calls:
+            p(f"Conrad-Katalog: Abfrage {calls} von {total_calls} – "
+              f"{sum(1 for e in todo[:i + BATCH] if cache.get(e, {}).get('code'))} Treffer bisher", tag="dim")
         if calls % 10 == 0:
-            p(f"Conrad-Katalog: {calls} Abfragen, {sum(1 for e in todo[:i + BATCH] if cache.get(e, {}).get('code'))} Treffer …",
-              tag="dim")
             save_cache(base_dir, cache)
     save_cache(base_dir, cache)
     return {e: ({"code": cache[e].get("code", ""), "label": cache[e].get("label", "")} if cache.get(e, {}).get("code") else {})
