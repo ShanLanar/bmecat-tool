@@ -166,7 +166,8 @@ def get_access_token(cfg: dict) -> str:
     j = _token_request(cfg, {
         "grant_type":    "refresh_token",
         "refresh_token": _decrypt(cfg["refresh_token"]).strip(),
-        "scope":         " ".join(SCOPES),
+        # kein "scope": eBay vergibt dann genau die bei der Anmeldung erteilten Rechte. Ein Scope, den der Refresh-Token
+        # nie bekommen hat (z. B. sell.fulfillment.readonly), würde sonst "invalid scope" (400) auslösen.
     })
     tok = j["access_token"]
     _access_cache[env] = (tok, time.time() + int(j.get("expires_in", 7200)))
