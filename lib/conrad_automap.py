@@ -327,11 +327,12 @@ def write_report(result: dict, path: str):
     with f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["status", "artikel", "kategorie", "code", "conrad_gruppe", "score",
-                    "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3", "beispielartikel", "quelle"])
+                    "alternative_1", "score_1", "alternative_2", "score_2", "alternative_3", "score_3", "beispielartikel", "quelle", "ean_abgleich"])
         order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2}
         for k, v in sorted(result.items(), key=lambda kv: (order.get(kv[1]["status"], 9), -kv[1]["count"])):
             alt = list(v["alternatives"]) + [("", "")] * 3
             w.writerow([v["status"], v["count"], v["names"], k, v["group"], v["score"],
                         alt[0][0], alt[0][1], alt[1][0], alt[1][1], alt[2][0], alt[2][1],
-                        " | ".join(v.get("examples") or []), v.get("quelle", "Textvergleich")])
+                        " | ".join(v.get("examples") or []), v.get("quelle", "Textvergleich"),
+                        v.get("ean_info", "nicht geprüft")])
     return path

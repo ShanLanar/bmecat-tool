@@ -14,6 +14,7 @@ from lib.mirakl_api import MiraklError, find_list
 
 BATCH = 50
 CACHE_DAYS = 30
+LAST_RESPONSE: dict = {}          # Diagnose: Status/Schlüssel/Anzahl der zuletzt beantworteten Abfrage
 
 
 def _cache_path(base_dir: str) -> str:
@@ -81,7 +82,11 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
             continue
         calls += 1
         found = {}
-        for prod in find_list(data, "products"):
+        plist = find_list(data, "products")
+        LAST_RESPONSE.update({"keys": list(data)[:8] if isinstance(data, dict) else [], "n": len(plist),
+                              "sample": {k: v for k, v in (plist[0].items() if plist and isinstance(plist[0], dict) else [])
+                                         if k in ("product_sku", "category", "category_code", "product_references", "product_title")}})
+        for prod in plist:
             if not isinstance(prod, dict):
                 continue
             code, label = _category_of(prod)
@@ -120,8 +125,14 @@ def vote(auto: dict, cats: dict, spec: dict, found: dict, min_hits: int = 2, min
     return out
 
 
+def cache_stats(base_dir: str) -> dict:
+    """{'geprueft': n, 'bekannt': n} aus dem Zwischenspeicher – zeigt, ob der EAN-Abgleich schon gelaufen ist."""
+    c = load_cache(base_dir)
+    return {"geprueft": len(c), "bekannt": sum(1 for v in c.values() if v.get("code"))}
+
+
 def refine(auto: dict, arts: list, spec: dict, base_dir: str, conn_cfg: dict, max_calls: int = 300,
-           per_cat: int = 12, progress_cb=None) -> dict:
+           per_cat: int = 8, progress_cb=None) -> dict:
     """Ergänzt die Automatik-Ergebnisse um Treffer aus dem Conrad-Katalog (EAN). Verändert `auto` direkt.
     Reihenfolge: unsichere Kategorien zuerst (nach Artikelzahl), dann sichere (Gegenprobe)."""
     from lib import conrad_automap as am
@@ -161,7 +172,17 @@ def refine(auto: dict, arts: list, spec: dict, base_dir: str, conn_cfg: dict, ma
         elif not a["group"] or a["status"] != "SICHER":
             new += 1
         a.update(group=v["group"], status="SICHER", quelle=src, score=max(a["score"], 1.0))
+    for k, c in cats.items():
+        eans_k = c["eans"]
+        if eans_k:
+            hits_k = sum(1 for e in eans_k if found.get(e))
+            auto[k]["ean_info"] = f"{hits_k}/{len(eans_k)} bei Conrad bekannt" if hits_k else f"0/{len(eans_k)} unbekannt"
+        else:
+            auto[k].setdefault("ean_info", "keine EAN")
     hit_eans = sum(1 for e in found.values() if e)
+    if not hit_eans and LAST_RESPONSE:
+        p(f"Conrad-Katalog (EAN): keine Treffer. Letzte Antwort: Schlüssel {LAST_RESPONSE.get('keys')}, "
+          f"{LAST_RESPONSE.get('n')} Produkte. Mit 'py tools\\conrad_api_probe.py <EAN>' lässt sich das Format prüfen.", tag="warn")
     p(f"Conrad-Katalog (EAN): {hit_eans} von {len(found)} EANs bei Conrad bekannt – {new} Kategorien neu/sicher, "
       f"{over} Textvergleich-Treffer korrigiert, {weak} schwache Hinweise", tag="ok")
     return {"asked": len(found), "known": hit_eans, "new": new, "overridden": over, "weak": weak}

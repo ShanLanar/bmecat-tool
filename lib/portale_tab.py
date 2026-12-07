@@ -289,11 +289,11 @@ class MappingSuggestPage:
         self._info = tk.Label(flt, text="", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM)
         self._info.pack(side="right")
 
-        cols = ("status", "count", "cat", "sug", "score", "src", "done")
+        cols = ("status", "count", "cat", "sug", "score", "src", "ean", "done")
         self._tree = ttk.Treeview(parent, columns=cols, show="headings", selectmode="extended")
         for k, h, w in (("status", "Status", 90), ("count", "Artikel", 60), ("cat", "Unsere Kategorie", 330),
-                        ("sug", "Vorschlag Conrad", 400), ("score", "Treffer", 55), ("src", "Quelle", 120),
-                        ("done", "Zuordnung", 200)):
+                        ("sug", "Vorschlag Conrad", 380), ("score", "Treffer", 55), ("src", "Quelle", 150),
+                        ("ean", "EAN-Abgleich", 140), ("done", "Zuordnung", 180)):
             self._tree.heading(k, text=h)
             self._tree.column(k, width=w, anchor="w")
         sb = ttk.Scrollbar(parent, orient="vertical", command=self._tree.yview)
@@ -328,7 +328,8 @@ class MappingSuggestPage:
                     alts = [(r.get(f"alternative_{i}", ""), r.get(f"score_{i}", "")) for i in (1, 2, 3) if r.get(f"alternative_{i}")]
                     self._rows.append({"status": r.get("status", ""), "count": int(r.get("artikel") or 0), "name": r.get("kategorie", ""),
                                        "code": r.get("code", ""), "group": r.get("conrad_gruppe", ""), "score": r.get("score", ""),
-                                       "alts": alts, "src": r.get("quelle") or "Textvergleich", "ex": r.get("beispielartikel", "")})
+                                       "alts": alts, "src": r.get("quelle") or "Textvergleich", "ex": r.get("beispielartikel", ""),
+                                       "ean": r.get("ean_abgleich") or "nicht geprüft"})
         self._info.config(text=("" if path else "Noch kein Lauf – unten 'Neu berechnen'."))
         self._fill()
 
@@ -356,11 +357,15 @@ class MappingSuggestPage:
             if q and q not in r["name"].lower() and q not in r["group"].lower():
                 continue
             iid = self._tree.insert("", "end", values=(r["status"], r["count"], r["name"], r["group"] or "–",
-                                                       r["score"], r["src"], ("✓ " + done) if done else ""))
+                                                       r["score"], r["src"], r["ean"], ("✓ " + done) if done else ""))
             self._map[iid] = r
             if len(self._map) >= 3000:
                 break
-        self._info.config(text=f"{len(self._rows)} Kategorien · {n_done} übernommen · {n_open} offen · zeigt {len(self._map)}")
+        from lib import conrad_ean
+        cs = conrad_ean.cache_stats(self._base())
+        ean = (f" · EAN-Abgleich: {cs['bekannt']} von {cs['geprueft']} geprüften EANs bei Conrad bekannt"
+               if cs["geprueft"] else " · EAN-Abgleich: noch nicht gelaufen")
+        self._info.config(text=f"{len(self._rows)} Kategorien · {n_done} übernommen · {n_open} offen · zeigt {len(self._map)}{ean}")
 
     # ── Aktionen ─────────────────────────────────────────────────────────────
     def _selected(self) -> list:
