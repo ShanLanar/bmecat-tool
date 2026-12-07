@@ -84,6 +84,12 @@ def main():
     variants = []
     if eans:                                                           # Schreibweisen/Wege, falls EAN|… nichts findet
         e0 = eans[0]
+        status_enc, _h, body_enc = c.get_raw("/api/products", {"product_references": "EAN%7C" + e0})   # absichtlich kodiert (Vergleich)
+        try:
+            n_enc = len(find_list(json.loads(body_enc.decode("utf-8", "replace")), "products"))
+        except ValueError:
+            n_enc = -1
+        variants.append(f"09a_kodiert(EAN%7C…): HTTP {status_enc}, {n_enc} Produkt(e)")
         for name, path, params in (
                 ("09b_ean14", "/api/products", {"product_references": "EAN|" + e0.zfill(14)}),
                 ("09c_gtin", "/api/products", {"product_references": "GTIN|" + e0}),

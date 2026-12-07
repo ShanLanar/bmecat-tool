@@ -48,7 +48,9 @@ class MiraklClient:
         if params:
             q = {k: v for k, v in params.items() if v not in (None, "")}
             if q:
-                url += ("&" if "?" in url else "?") + urllib.parse.urlencode(q)
+                # "|" und "," bleiben unkodiert: Mirakl schreibt product_references=EAN|123,EAN|456 – mit %7C/%2C liefern manche
+                # Gateways HTTP 200 mit leerer Liste (Filter wird nicht erkannt)
+                url += ("&" if "?" in url else "?") + urllib.parse.urlencode(q, safe="|,")
         hdrs = {self.header: (self.prefix + " " + self.key).strip(), "Accept": "application/json"}
         hdrs.update(headers or {})
         last = None
