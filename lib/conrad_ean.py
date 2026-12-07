@@ -13,7 +13,9 @@ from collections import Counter
 from lib.mirakl_api import MiraklError, find_list
 
 BATCH = 50
-CACHE_DAYS = 30
+CACHE_DAYS = 30            # Treffer
+CACHE_DAYS_UNKNOWN = 3     # "bei Conrad unbekannt" gilt nur kurz (Format-/Katalogänderungen, neue Händler-Angebote)
+CACHE_VERSION = 2          # erhöhen, wenn sich die Art der Abfrage ändert: ältere Zwischenspeicher-Einträge werden ignoriert
 LAST_ERROR: dict = {}             # Diagnose: zuletzt fehlgeschlagene Abfrage
 LAST_RESPONSE: dict = {}          # Diagnose: Status/Schlüssel/Anzahl der zuletzt beantworteten Abfrage
 
@@ -94,8 +96,13 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
     p = progress_cb or (lambda m, **kw: None)
     cache = load_cache(base_dir)
     now = time.time()
-    todo = [e for e in dict.fromkeys(eans)
-            if not use_cache or e not in cache or now - cache[e].get("t", 0) > CACHE_DAYS * 86400]
+    def _fresh(e):
+        v = cache.get(e)
+        if not v or v.get("v") != CACHE_VERSION:
+            return False
+        days = CACHE_DAYS if (v.get("code") or v.get("seen")) else CACHE_DAYS_UNKNOWN
+        return now - v.get("t", 0) <= days * 86400
+    todo = [e for e in dict.fromkeys(eans) if not use_cache or not _fresh(e)]
     calls = 0
     total_calls = min((len(todo) + BATCH - 1) // BATCH, max_calls)
     if total_calls:
@@ -128,7 +135,7 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
             for e in _eans_of(prod):
                 found[e] = {"code": code, "label": label, "seen": True}
         for e in chunk:
-            cache[e] = {**(found.get(e) or {}), "t": now}
+            cache[e] = {**(found.get(e) or {}), "t": now, "v": CACHE_VERSION}
         if calls % 5 == 0 or calls == total_calls:
             p(f"Conrad-Katalog: Abfrage {calls} von {total_calls} – "
               f"{sum(1 for e in todo[:i + BATCH] if cache.get(e, {}).get('code'))} Treffer bisher", tag="dim")
@@ -137,7 +144,7 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
     save_cache(base_dir, cache)
     return {e: ({"code": cache[e].get("code", ""), "label": cache[e].get("label", ""), "seen": bool(cache[e].get("seen"))}
                 if (cache.get(e, {}).get("code") or cache.get(e, {}).get("seen")) else {})
-            for e in dict.fromkeys(eans) if e in cache}
+            for e in dict.fromkeys(eans) if e in cache and cache[e].get("v") == CACHE_VERSION}
 
 
 def vote(auto: dict, cats: dict, spec: dict, found: dict, min_hits: int = 2, min_share: float = 0.6) -> dict:
@@ -165,7 +172,8 @@ def vote(auto: dict, cats: dict, spec: dict, found: dict, min_hits: int = 2, min
 def cache_stats(base_dir: str) -> dict:
     """{'geprueft': n, 'bekannt': n} aus dem Zwischenspeicher – zeigt, ob der EAN-Abgleich schon gelaufen ist."""
     c = load_cache(base_dir)
-    return {"geprueft": len(c), "bekannt": sum(1 for v in c.values() if v.get("code"))}
+    cur = {k: v for k, v in c.items() if v.get("v") == CACHE_VERSION}
+    return {"geprueft": len(cur), "bekannt": sum(1 for v in cur.values() if v.get("code"))}
 
 
 def refine(auto: dict, arts: list, spec: dict, base_dir: str, conn_cfg: dict, max_calls: int = 300,
