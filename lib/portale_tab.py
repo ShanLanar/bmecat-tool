@@ -486,13 +486,22 @@ class MappingSuggestPage:
         lines = []
         for e in eans:
             f = found.get(e) or {}
-            lines.append(f"{e}:  " + (f"bekannt – Gruppe {inv.get(str(f.get('code')), f.get('label') or f.get('code'))}" if f.get("code")
-                                      else "bei Conrad unbekannt"))
+            if f.get("code"):
+                state = f"bekannt – Gruppe {inv.get(str(f.get('code')), f.get('label') or f.get('code'))}"
+            elif f.get("seen"):
+                state = "bei Conrad bekannt, aber die Antwort enthält keine erkennbare Gruppe"
+            else:
+                state = "bei Conrad unbekannt"
+            lines.append(f"{e}:  {state}")
         lr = conrad_ean.LAST_RESPONSE
         lines.append("")
         lines.append(f"Antwort von Conrad: Schlüssel {lr.get('keys')}, {lr.get('n')} Produkt(e) in der Antwort.")
+        if lr.get("product_keys"):
+            lines.append(f"Felder eines Produkts: {lr['product_keys']}")
         if lr.get("sample"):
             lines.append(f"Beispiel: {lr['sample']}")
+        if conrad_ean.LAST_ERROR:
+            lines.append(f"Letzter Fehler: {conrad_ean.LAST_ERROR}")
         lines.append("Kommt bei einer sicher vorhandenen EAN 'unbekannt', stimmt das Antwortformat nicht – dann bitte "
                      "py tools\\conrad_api_probe.py <EAN> ausführen und die Datei 00_zusammenfassung.txt schicken.")
         messagebox.showinfo("EAN prüfen", "\n".join(lines))

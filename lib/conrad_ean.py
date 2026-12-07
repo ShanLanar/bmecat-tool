@@ -14,6 +14,7 @@ from lib.mirakl_api import MiraklError, find_list
 
 BATCH = 50
 CACHE_DAYS = 30
+LAST_ERROR: dict = {}             # Diagnose: zuletzt fehlgeschlagene Abfrage
 LAST_RESPONSE: dict = {}          # Diagnose: Status/Schlüssel/Anzahl der zuletzt beantworteten Abfrage
 
 
@@ -38,8 +39,35 @@ def save_cache(base_dir: str, cache: dict):
     os.replace(tmp, p)
 
 
+def _scan_category(prod: dict) -> tuple:
+    """Letzter Ausweg: irgendein Feld, dessen Name nach Kategorie/Hierarchie klingt."""
+    for k, v in prod.items():
+        if not any(w in k.lower() for w in ("categor", "hierarch")):
+            continue
+        if isinstance(v, str) and v.strip():
+            return v.strip(), ""
+        if isinstance(v, dict):
+            code = v.get("code") or v.get("id") or v.get("category_code")
+            if code:
+                return str(code), str(v.get("label") or v.get("name") or "")
+        if isinstance(v, list) and v:
+            x = v[0]
+            if isinstance(x, dict):
+                code = x.get("code") or x.get("id")
+                if code:
+                    return str(code), str(x.get("label") or x.get("name") or "")
+            elif isinstance(x, (str, int)):
+                return str(x), ""
+    return "", ""
+
+
 def _category_of(prod: dict) -> tuple:
-    """(code, label) – Feldnamen tolerant: category_code | category{code,label} | categories[0]."""
+    """(code, label) – Feldnamen tolerant: category_code | category{code,label} | categories[0] | beliebiges Kategorie-Feld."""
+    code, label = _category_of_known(prod)
+    return (code, label) if code else _scan_category(prod)
+
+
+def _category_of_known(prod: dict) -> tuple:
     cat = prod.get("category")
     if isinstance(cat, dict):
         return str(cat.get("code") or ""), str(cat.get("label") or "")
@@ -80,6 +108,7 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
         try:
             data = client.get_json("/api/products", {"product_references": ",".join(f"EAN|{e}" for e in chunk)})
         except MiraklError as exc:
+            LAST_ERROR.update({"status": exc.status, "text": str(exc)[:300]})
             if exc.status in (401, 403, 404):
                 raise MiraklError(f"Conrad-Katalogabfrage nicht möglich (HTTP {exc.status}): {exc}", exc.status)
             p(f"Conrad-Katalog: Abfrage fehlgeschlagen ({exc}) – übersprungen", tag="warn")
@@ -87,15 +116,17 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
         calls += 1
         found = {}
         plist = find_list(data, "products")
+        first = plist[0] if plist and isinstance(plist[0], dict) else {}
         LAST_RESPONSE.update({"keys": list(data)[:8] if isinstance(data, dict) else [], "n": len(plist),
-                              "sample": {k: v for k, v in (plist[0].items() if plist and isinstance(plist[0], dict) else [])
-                                         if k in ("product_sku", "category", "category_code", "product_references", "product_title")}})
+                              "product_keys": sorted(first)[:40],
+                              "sample": {k: v for k, v in first.items() if k in (
+                                  "product_sku", "category", "category_code", "product_references", "product_title")}})
         for prod in plist:
             if not isinstance(prod, dict):
                 continue
             code, label = _category_of(prod)
             for e in _eans_of(prod):
-                found[e] = {"code": code, "label": label}
+                found[e] = {"code": code, "label": label, "seen": True}
         for e in chunk:
             cache[e] = {**(found.get(e) or {}), "t": now}
         if calls % 5 == 0 or calls == total_calls:
@@ -104,7 +135,8 @@ def lookup(client, eans: list, base_dir: str, max_calls: int = 300, progress_cb=
         if calls % 10 == 0:
             save_cache(base_dir, cache)
     save_cache(base_dir, cache)
-    return {e: ({"code": cache[e].get("code", ""), "label": cache[e].get("label", "")} if cache.get(e, {}).get("code") else {})
+    return {e: ({"code": cache[e].get("code", ""), "label": cache[e].get("label", ""), "seen": bool(cache[e].get("seen"))}
+                if (cache.get(e, {}).get("code") or cache.get(e, {}).get("seen")) else {})
             for e in dict.fromkeys(eans) if e in cache}
 
 
@@ -179,12 +211,27 @@ def refine(auto: dict, arts: list, spec: dict, base_dir: str, conn_cfg: dict, ma
         a.update(group=v["group"], status="SICHER", quelle=src, score=max(a["score"], 1.0))
     for k, c in cats.items():
         eans_k = c["eans"]
-        if eans_k:
-            hits_k = sum(1 for e in eans_k if found.get(e))
-            auto[k]["ean_info"] = f"{hits_k}/{len(eans_k)} bei Conrad bekannt" if hits_k else f"0/{len(eans_k)} unbekannt"
-        else:
+        asked = [e for e in eans_k if e in found]
+        if not eans_k:
             auto[k].setdefault("ean_info", "keine EAN")
-    hit_eans = sum(1 for e in found.values() if e)
+        elif not asked:
+            auto[k]["ean_info"] = "nicht abgefragt"
+        else:
+            known = sum(1 for e in asked if found[e].get("code"))
+            seen = sum(1 for e in asked if found[e].get("seen") and not found[e].get("code"))
+            if known:
+                auto[k]["ean_info"] = f"{known}/{len(asked)} bei Conrad bekannt"
+            elif seen:
+                auto[k]["ean_info"] = f"{seen}/{len(asked)} bekannt, ohne Gruppe"
+            else:
+                auto[k]["ean_info"] = f"0/{len(asked)} unbekannt"
+    hit_eans = sum(1 for e in found.values() if e.get("code"))
+    seen_eans = sum(1 for e in found.values() if e.get("seen"))
+    if seen_eans and not hit_eans:
+        p(f"Conrad-Katalog (EAN): {seen_eans} Artikel bei Conrad bekannt, aber die Antwort enthält keine erkennbare Gruppe. "
+          f"Felder eines Produkts: {LAST_RESPONSE.get('product_keys')}", tag="warn")
+    if LAST_ERROR and not found:
+        p(f"Conrad-Katalog (EAN): Abfragen fehlgeschlagen – {LAST_ERROR}", tag="warn")
     if not hit_eans and LAST_RESPONSE:
         p(f"Conrad-Katalog (EAN): keine Treffer. Letzte Antwort: Schlüssel {LAST_RESPONSE.get('keys')}, "
           f"{LAST_RESPONSE.get('n')} Produkte. Mit 'py tools\\conrad_api_probe.py <EAN>' lässt sich das Format prüfen.", tag="warn")
