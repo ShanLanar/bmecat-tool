@@ -188,6 +188,7 @@ class _PortalPage:
             elif portal == "conrad" and kind == "value":
                 extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
             self.editors[kind] = MapEditor(f, c, portal, kind, extra)
+        self._nb = nb
 
     def set_status(self, text: str, color=None):
         self._status.config(text=text, fg=color or self._c["FG_DIM"])
@@ -254,6 +255,187 @@ class _PortalPage:
             lines = [l for l in lines]                       # Schlüssel (Merkmal;alt) wird beim Anhängen auf Doppelte geprüft
         n = editor.append_lines(lines)
         self.set_status(f"{n} Vorschläge eingefügt – prüfen und mit Strg+S speichern.", self._c["FG"])
+
+
+class MappingSuggestPage:
+    """Erste Ebene der Kategorie-Zuordnung (Conrad): unsere Kategorien mit Vorschlag aus dem letzten Automatik-Lauf.
+    Übernehmen schreibt in die Kategorien-Liste (Reiter 'Kategorien'), die Vorrang vor der Automatik hat."""
+    STATES = ["Alle", "Offen (nicht übernommen)", "SICHER", "PRÜFEN", "KEIN TREFFER", "Übernommen"]
+
+    def __init__(self, parent: tk.Frame, page, colors: dict, owner):
+        self._page, self._c, self._owner = page, colors, owner
+        self._rows, self._map = [], {}
+        c = colors
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(2, weight=1)
+        head = tk.Frame(parent, bg=c["BG2"], padx=10, pady=6)
+        head.grid(row=0, column=0, columnspan=2, sticky="ew")
+        tk.Label(head, text="Unsere Kategorien → Conrad-Produktgruppen (Vorschlag der Automatik; Übernehmen macht daraus eine feste "
+                 "Zuordnung in der Liste 'Kategorien').", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w",
+                 wraplength=1000, justify="left").pack(fill="x")
+        flt = tk.Frame(parent, bg=c["BG"], padx=10, pady=4)
+        flt.grid(row=1, column=0, columnspan=2, sticky="ew")
+        tk.Label(flt, text="Anzeigen:", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM).pack(side="left")
+        self._state = tk.StringVar(value=self.STATES[1])
+        cb = ttk.Combobox(flt, textvariable=self._state, values=self.STATES, width=24, state="readonly")
+        cb.pack(side="left", padx=6)
+        cb.bind("<<ComboboxSelected>>", lambda *_: self._fill())
+        tk.Label(flt, text="Suche:", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM).pack(side="left", padx=(10, 0))
+        self._q = tk.StringVar()
+        e = tk.Entry(flt, textvariable=self._q, width=24, bg=c["BG3"], fg=c.get("FG_INPUT", c["FG"]),
+                     insertbackground=c.get("FG_INPUT", c["FG"]), relief="flat", bd=3, font=_FONT)
+        e.pack(side="left", padx=6)
+        e.bind("<KeyRelease>", lambda *_: self._fill())
+        self._info = tk.Label(flt, text="", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM)
+        self._info.pack(side="right")
+
+        cols = ("status", "count", "cat", "sug", "score", "src", "done")
+        self._tree = ttk.Treeview(parent, columns=cols, show="headings", selectmode="extended")
+        for k, h, w in (("status", "Status", 90), ("count", "Artikel", 60), ("cat", "Unsere Kategorie", 330),
+                        ("sug", "Vorschlag Conrad", 400), ("score", "Treffer", 55), ("src", "Quelle", 120),
+                        ("done", "Zuordnung", 200)):
+            self._tree.heading(k, text=h)
+            self._tree.column(k, width=w, anchor="w")
+        sb = ttk.Scrollbar(parent, orient="vertical", command=self._tree.yview)
+        self._tree.configure(yscrollcommand=sb.set)
+        self._tree.grid(row=2, column=0, sticky="nsew", padx=(8, 0))
+        sb.grid(row=2, column=1, sticky="ns")
+        self._tree.bind("<Double-1>", lambda e: self._take())
+
+        bar = tk.Frame(parent, bg=c["BG"], padx=10, pady=6)
+        bar.grid(row=3, column=0, columnspan=2, sticky="ew")
+        _btn(bar, c, "Vorschlag übernehmen", self._take, accent=True).pack(side="left", padx=(0, 6))
+        _btn(bar, c, "Alternative …", self._alt).pack(side="left", padx=(0, 6))
+        _btn(bar, c, "Eigene Gruppe …", self._own).pack(side="left", padx=(0, 6))
+        _btn(bar, c, "Nicht bei Conrad", self._exclude).pack(side="left", padx=(0, 6))
+        _btn(bar, c, "Alle sicheren übernehmen", self._take_sure).pack(side="left", padx=(0, 16))
+        _btn(bar, c, "Neu berechnen", self._recompute).pack(side="right")
+        _btn(bar, c, "↻", self.load).pack(side="right", padx=6)
+        self.load()
+
+    # ── Daten ────────────────────────────────────────────────────────────────
+    def _base(self) -> str:
+        import config as _cfg
+        return _cfg.BASE_DIR
+
+    def load(self):
+        import csv
+        path = pm.latest_report(self._base(), "conrad_auto_mapping.csv")
+        self._rows = []
+        if path:
+            with open(path, "r", encoding="utf-8-sig", newline="") as f:
+                for r in csv.DictReader(f, delimiter=";"):
+                    alts = [(r.get(f"alternative_{i}", ""), r.get(f"score_{i}", "")) for i in (1, 2, 3) if r.get(f"alternative_{i}")]
+                    self._rows.append({"status": r.get("status", ""), "count": int(r.get("artikel") or 0), "name": r.get("kategorie", ""),
+                                       "code": r.get("code", ""), "group": r.get("conrad_gruppe", ""), "score": r.get("score", ""),
+                                       "alts": alts, "src": r.get("quelle") or "Textvergleich", "ex": r.get("beispielartikel", "")})
+        self._info.config(text=("" if path else "Noch kein Lauf – unten 'Neu berechnen'."))
+        self._fill()
+
+    def _manual(self) -> dict:
+        return pm.category_map(self._base(), "conrad")
+
+    def _fill(self):
+        man = self._manual()
+        sel = self._state.get()
+        q = self._q.get().strip().lower()
+        self._tree.delete(*self._tree.get_children())
+        self._map = {}
+        n_open = n_done = 0
+        order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2}
+        for r in sorted(self._rows, key=lambda r: (order.get(r["status"], 9), -r["count"])):
+            done = man.get(r["code"].lower()) or man.get(r["name"].split(" / ")[-1].lower())
+            n_done += bool(done)
+            n_open += not done
+            if sel == "Offen (nicht übernommen)" and done:
+                continue
+            if sel == "Übernommen" and not done:
+                continue
+            if sel in ("SICHER", "PRÜFEN", "KEIN TREFFER") and r["status"] != sel:
+                continue
+            if q and q not in r["name"].lower() and q not in r["group"].lower():
+                continue
+            iid = self._tree.insert("", "end", values=(r["status"], r["count"], r["name"], r["group"] or "–",
+                                                       r["score"], r["src"], ("✓ " + done) if done else ""))
+            self._map[iid] = r
+            if len(self._map) >= 3000:
+                break
+        self._info.config(text=f"{len(self._rows)} Kategorien · {n_done} übernommen · {n_open} offen · zeigt {len(self._map)}")
+
+    # ── Aktionen ─────────────────────────────────────────────────────────────
+    def _selected(self) -> list:
+        return [self._map[i] for i in self._tree.selection() if i in self._map]
+
+    def _write(self, pairs: list, label: str):
+        """pairs = [(code, gruppe)] → Kategorien-Liste (ersetzt vorhandene Einträge derselben Kategorie)."""
+        if not pairs:
+            return
+        lines = [f'{c};"{g}"' if ";" in g else f"{c};{g}" for c, g in pairs]
+        res = pm.upsert_lines(self._base(), "conrad", "category", lines, f"Vorschlags-Ansicht ({label})")
+        ed = self._page.editors["category"]
+        ed._dirty = False
+        ed.reload()
+        if not res.get("ok"):
+            messagebox.showerror("Zuordnung", "Nicht gespeichert: " + "; ".join(t for _n, t in res["problems"][:3]))
+            return
+        self._page.set_status(f"✓ {len(pairs)} Zuordnung(en) übernommen ({label}).", self._c["GREEN"])
+        self._fill()
+
+    def _take(self):
+        rows = [r for r in self._selected() if r["group"]]
+        if not rows:
+            messagebox.showinfo("Übernehmen", "Bitte Zeilen mit Vorschlag markieren.")
+            return
+        self._write([(r["code"], r["group"]) for r in rows], "Vorschlag")
+
+    def _take_sure(self):
+        man = self._manual()
+        rows = [r for r in self._rows if r["status"] == "SICHER" and r["group"]
+                and not (man.get(r["code"].lower()) or man.get(r["name"].split(" / ")[-1].lower()))]
+        if not rows:
+            messagebox.showinfo("Übernehmen", "Keine offenen sicheren Vorschläge.")
+            return
+        if not messagebox.askyesno("Alle sicheren übernehmen",
+                                   f"{len(rows)} sichere Vorschläge ({sum(r['count'] for r in rows)} Artikel) als feste "
+                                   "Zuordnung übernehmen?\n\nSie bleiben in der Liste 'Kategorien' einzeln änderbar."):
+            return
+        self._write([(r["code"], r["group"]) for r in rows], "alle sicheren")
+
+    def _alt(self):
+        rows = self._selected()
+        if len(rows) != 1 or not rows[0]["alts"]:
+            messagebox.showinfo("Alternative", "Bitte genau eine Zeile mit Alternativen markieren.")
+            return
+        r = rows[0]
+        menu = tk.Menu(self._tree, tearoff=0)
+        for g, s in r["alts"]:
+            menu.add_command(label=f"{g}   ({s})", command=lambda g=g: self._write([(r["code"], g)], "Alternative"))
+        try:
+            menu.tk_popup(self._tree.winfo_pointerx(), self._tree.winfo_pointery())
+        finally:
+            menu.grab_release()
+
+    def _own(self):
+        rows = self._selected()
+        if len(rows) != 1:
+            messagebox.showinfo("Eigene Gruppe", "Bitte genau eine Zeile markieren.")
+            return
+        r = rows[0]
+        self._owner(prefill={"title": r["ex"].split(" | ")[0] if r["ex"] else "", "category": r["name"],
+                             "code": r["code"]})
+
+    def _exclude(self):
+        rows = self._selected()
+        if not rows:
+            messagebox.showinfo("Nicht bei Conrad", "Bitte Zeilen markieren.")
+            return
+        if messagebox.askyesno("Nicht bei Conrad", f"{len(rows)} Kategorie(n) ({sum(r['count'] for r in rows)} Artikel) "
+                               "bewusst NICHT zu Conrad schicken?"):
+            self._write([(r["code"], "-") for r in rows], "nicht bei Conrad")
+
+    def _recompute(self):
+        self._page.set_status("Berechnung läuft – siehe Hauptlog …")
+        self._owner(recompute=True)
 
 
 class OrderStrip:
@@ -567,6 +749,11 @@ class PortaleTab:
                      ("Prüfbericht Gruppen-Zuordnung öffnen", self._conrad_report)])
 
         self._orders = OrderStrip(self._conrad.strip_frame, app, c, self._conrad_visible)
+        # Erste Ebene der Kategorie-Zuordnung: Vorschlags-Tabelle (vor den Listen)
+        mf = tk.Frame(self._conrad._nb, bg=c["BG"])
+        self._conrad._nb.insert(0, mf, text="  Vorschläge  ")
+        self._mapping_page = MappingSuggestPage(mf, self._conrad, c, self._mapping_owner)
+        self._conrad._nb.select(mf)
 
         # Kaufland
         f = tk.Frame(self._nb, bg=c["BG"])
@@ -701,7 +888,18 @@ class PortaleTab:
                                           self._C["GREEN"] if res.ok else self._C["RED"])
         self._kaufland.run_bg(work, done)
 
-    def _conrad_suggest(self):
+    def _refresh_mapping(self):
+        mp = getattr(self, "_mapping_page", None)
+        if mp is not None:
+            mp.load()
+
+    def _mapping_owner(self, prefill=None, recompute=False):
+        if recompute:
+            self._conrad_autotest(True)
+        else:
+            self._conrad_suggest(prefill)
+
+    def _conrad_suggest(self, prefill=None):
         """Fenster: zu einem Artikel (Titel/EAN/eigene Kategorie) die passende Conrad-Produktgruppe vorschlagen."""
         import config as _cfg
         from lib import conrad_suggest as cs
@@ -726,6 +924,8 @@ class PortaleTab:
             e.grid(row=i, column=1, padx=6, pady=3, sticky="ew")
             tk.Label(win, text=hint, bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w").grid(row=i, column=2, padx=6, sticky="w")
             fields[key] = v
+            if prefill and prefill.get(key):
+                v.set(prefill[key])
         status = tk.Label(win, text="", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w")
         status.grid(row=5, column=0, columnspan=3, padx=10, sticky="ew")
         tree = ttk.Treeview(win, columns=("quelle", "score", "gruppe", "code"), show="headings", height=8)
@@ -774,10 +974,15 @@ class PortaleTab:
                 messagebox.showinfo("Übernehmen", "Zum Übernehmen bitte oben die eigene Kategorie eintragen "
                                     "(Name oder Code Ihrer Kategorie).", parent=win)
                 return
-            line = f'{cat};"{r["group"]}"' if ";" in r["group"] else f"{cat};{r['group']}"
-            n = self._conrad.editors["category"].append_lines([line])
-            self._conrad.set_status(f"{'✓ in die Kategorien-Liste eingefügt' if n else 'steht schon in der Liste'}: {line} "
-                                    "– im Reiter Kategorien mit Strg+S speichern.", self._C["GREEN"])
+            key = (prefill or {}).get("code") or cat                     # aus der Vorschlags-Tabelle: exakter Code
+            line = f'{key};"{r["group"]}"' if ";" in r["group"] else f"{key};{r['group']}"
+            res = pm.upsert_lines(_cfg.BASE_DIR, "conrad", "category", [line], "Kategorievorschlag")
+            ed = self._conrad.editors["category"]
+            ed._dirty = False
+            ed.reload()
+            self._conrad.set_status(("✓ in die Kategorien-Liste eingetragen: " if res.get("ok") else "NICHT gespeichert: ") + line,
+                                    self._C["GREEN"] if res.get("ok") else self._C["RED"])
+            self._refresh_mapping()
             win.destroy()
 
         bar = tk.Frame(win, bg=c["BG"])
@@ -855,6 +1060,7 @@ class PortaleTab:
                 self._conrad.set_status(f"Fehler: {err}", self._C["RED"])
                 messagebox.showerror("Automatik-Test", err)
                 return
+            self._refresh_mapping()
             self._conrad.set_status(
                 f"✓ Automatik-Test fertig: {res.get('articles', 0)} Artikel geprüft. Berichte in channels\\ "
                 "(conrad_auto_mapping / _merkmale / _werte). Im Reiter Kategorien/Merkmale/Merkmalwerte "

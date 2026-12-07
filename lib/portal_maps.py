@@ -177,6 +177,25 @@ def latest_report(base_dir: str, name: str) -> str:
 
 # ── Auswertung durch die Konverter ───────────────────────────────────────────
 
+def upsert_lines(base_dir: str, portal: str, kind: str, lines: list, comment: str = "") -> dict:
+    """Trägt Zeilen in eine Liste ein; vorhandene Einträge mit gleichem Schlüssel (alle Spalten außer der letzten) werden ersetzt."""
+    ncols = KINDS[kind][1]
+
+    def key(line):
+        cells = next(csv.reader([line], delimiter=";", quotechar='"'), [])
+        return tuple(c.strip().lower() for c in cells[:ncols - 1])
+    new_keys = {key(l) for l in lines}
+    keep = []
+    for line in load_text(base_dir, portal, kind).splitlines():
+        if line.strip() and not line.lstrip().startswith("#") and key(line) in new_keys:
+            continue
+        keep.append(line)
+    if comment:
+        keep.append(f"# {comment} {datetime.now():%Y-%m-%d %H:%M}")
+    keep.extend(lines)
+    return save_text(base_dir, portal, kind, "\n".join(keep) + "\n")
+
+
 def category_map(base_dir: str, portal: str) -> dict:
     """{alt_klein: neu} (Code oder Name)."""
     return {r[0].lower(): r[1] for r in load(base_dir, portal, "category")}
