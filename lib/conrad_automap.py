@@ -71,6 +71,15 @@ _ACC = ("zubehor", "ersatzteil", "halter", "adapter", "spender", "hulle", "stand
 
 
 class Matcher:
+    # Gewichte der Evidenzquellen (an 51 Ankerkategorien des Büroring-Katalogs geeicht: tools/conrad_automap_eval.py)
+    W_TITLE = 0.7        # Artikeltitel
+    W_KW = 0.8           # Lieferanten-Schlagwörter
+    LEAF_BONUS = 0.08    # Blattname des Conrad-Treffers enthält ein Hauptwort unserer Kategorie
+    ACC_PENALTY = 0.6    # Nebenartikel-Wort (Halter, Zubehör …) im Blattnamen, bei uns nicht belegt
+    W_KWEXACT = 0.6      # Schlagwort (häufig) = Blattname der Conrad-Gruppe (Wortstämme gleich)
+    W_NAMEEXACT = 0.6    # unser Blattname = Blattname der Conrad-Gruppe (gleiche Wortstämme)
+    W_TCOV = 0.3         # Anteil unserer Artikeltitel, die den Blattnamen der Conrad-Gruppe enthalten
+
     def __init__(self, spec: dict):
         self.groups = list(spec.get("categories", {}))
         self.codes = spec.get("category_codes", {})
@@ -96,6 +105,12 @@ class Matcher:
                 self.index[k].append(i)
         self.leaf_acc = [{a for a in _ACC if a in _fold(re.sub(r"\s*\[[^\]]*\]$", "", g).split("/")[-1])}
                          for g in self.groups]
+        self.leaf_sets = [frozenset(_stem(t) for t in tokens(re.sub(r"\s*\[[^\]]*\]$", "", g).split("/")[-1]))
+                          for g in self.groups]
+        self.by_leaf = defaultdict(list)
+        for i, ls in enumerate(self.leaf_sets):
+            if ls:
+                self.by_leaf[ls].append(i)
         self.leaf_tokens = [set(_stem(t) for t in tokens(re.sub(r"\s*\[[^\]]*\]$", "", g).split("/")[-1]))
                             for g in self.groups]
 
@@ -122,23 +137,42 @@ class Matcher:
         for i, v in sp.items():
             scores[i] += v
         for i, v in st.items():
-            scores[i] += 0.4 * v if parts else v
+            scores[i] += self.W_TITLE * v if parts else v
         for i, v in sk.items():                        # Schlagwörter des Lieferanten: kuratierte Suchbegriffe, verlässlich
-            scores[i] += 0.6 * v
+            scores[i] += self.W_KW * v
         qtok = {_stem(t) for text, wt in parts if wt >= 2 for t in tokens(text)}
         for i in list(scores):
             if qtok & self.leaf_tokens[i]:            # Blattname enthält ein Hauptwort der Kategorie
-                scores[i] += 0.08
+                scores[i] += self.LEAF_BONUS
         if evidence:
             ev = _fold(evidence)
             for i in list(scores):
                 if self.leaf_acc[i] and not any(a in ev for a in self.leaf_acc[i]):
-                    scores[i] *= 0.6
+                    scores[i] *= self.ACC_PENALTY
+        if self.W_NAMEEXACT:
+            for text, wt in parts:
+                if wt >= 3.0:
+                    for i in self.by_leaf.get(frozenset(_stem(t) for t in tokens(text)), ()):
+                        scores[i] += self.W_NAMEEXACT
+        if (self.W_KWEXACT or self.W_TCOV) and scores:
+            cand = sorted(scores, key=lambda i: -scores[i])[:25]
+            kwsets = [(frozenset(_stem(t) for t in tokens(k)), w) for k, w in (keywords or []) if w >= 0.4]
+            ttoks = [[_stem(t) for t in tokens(x)] for x in (titles or [])[:40]]
+            for i in cand:
+                leaf = self.leaf_sets[i]
+                if not leaf:
+                    continue
+                if self.W_KWEXACT:
+                    ex = max((w for ks, w in kwsets if ks == leaf), default=0.0)
+                    scores[i] += self.W_KWEXACT * ex
+                if self.W_TCOV and ttoks:
+                    hit = sum(1 for tt in ttoks if all(any(_same_word(a, b) for b in tt) for a in leaf))
+                    scores[i] += self.W_TCOV * hit / len(ttoks)
         best = sorted(scores.items(), key=lambda kv: -kv[1])[:top]
         return [(self.groups[i], round(s, 3)) for i, s in best]
 
 
-def classify(res: list, sure: float = 0.45, margin: float = 0.06, minimum: float = 0.28) -> str:
+def classify(res: list, sure: float = 0.7, margin: float = 0.25, minimum: float = 0.3) -> str:
     if not res or res[0][1] < minimum:
         return "KEIN TREFFER"
     second = res[1][1] if len(res) > 1 else 0.0
@@ -240,11 +274,12 @@ def _prefix(group: str, depth: int) -> str:
     return "/".join(re.sub(r"\s*\[[^\]]*\]$", "", group).split("/")[:depth])
 
 
-def _segment_pass(out: dict, todo: dict, margin: float) -> int:
+def _segment_pass(out: dict, todo: dict, margin: float, extra_sure: dict = None) -> int:
     """Geschwister-Abstimmung: Kategorien unter demselben Elternknoten landen meist im selben Conrad-Bereich.
     Bonus für Kandidaten im Bereich, in dem die sicheren Geschwister gelandet sind."""
     changed = 0
     sure = {k: v for k, v in out.items() if v["status"] == "SICHER"}
+    sure.update(extra_sure or {})                 # von Ihnen übernommene Zuordnungen zählen als sichere Geschwister
     for k, v in out.items():
         names = todo[k]["names"]
         if len(names) < 2 or not v["cands"]:
@@ -299,7 +334,8 @@ def automap(arts: list, spec: dict, base_dir: str, manual: dict, progress_cb=Non
                   "status": st, "alternatives": res[0:3] if st == "KEIN TREFFER" else res[1:4], "count": c["count"],
                   "cands": res, "examples": c["titles"][:3],
                   "names": label or ("ECLASS " + ", ".join(e for e, _ in c["eclass"].most_common(2)))}
-    ch = _segment_pass(out, todo, 0.06)
+    done = {k: {"group": manual[k.upper()], "status": "SICHER"} for k in cats if manual.get(k.upper())}
+    ch = _segment_pass(out, cats, 0.25, done)
     p(f"Automatik: {len(cats)} Kategorien, {len(cats) - len(todo)} manuell zugeordnet, {len(todo)} automatisch "
       f"({sum(1 for v in out.values() if v['status'] == 'SICHER')} sicher, "
       f"{sum(1 for v in out.values() if v['status'] == 'PRÜFEN')} prüfen, "
