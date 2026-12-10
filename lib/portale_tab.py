@@ -513,7 +513,7 @@ class MappingSuggestPage:
 
 
 class OrderStrip:
-    """Laufleiste: Conrad-Aufträge der letzten 30 Tage nach Status (nur lesend), mit aufklappbarer Liste."""
+    """Laufleiste: alle Conrad-Aufträge nach Status (nur lesend), mit aufklappbarer Liste."""
     REFRESH_MS = 5 * 60 * 1000
 
     def __init__(self, parent: tk.Frame, app, colors: dict, is_visible):
@@ -523,7 +523,7 @@ class OrderStrip:
         bar = tk.Frame(parent, bg=c["BG2"], padx=8, pady=4)
         bar.grid(row=0, column=0, sticky="ew")
         bar.columnconfigure(1, weight=1)
-        tk.Label(bar, text="Conrad-Aufträge (30 Tage):", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(
+        tk.Label(bar, text="Conrad-Aufträge (alle):", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(
             row=0, column=0, padx=(0, 8))
         self._strip = tk.Frame(bar, bg=c["BG2"])
         self._strip.grid(row=0, column=1, sticky="w")
@@ -599,7 +599,7 @@ class OrderStrip:
         self._clear()
         parts = co.summary_parts(res["by_state"])
         if not parts:
-            tk.Label(self._strip, text="keine Aufträge in den letzten 30 Tagen", bg=c["BG2"], fg=c["FG_DIM"],
+            tk.Label(self._strip, text="keine Aufträge", bg=c["BG2"], fg=c["FG_DIM"],
                      font=_FONT_SM).pack(side="left")
         for i, (text, grp) in enumerate(parts):
             if i:
@@ -744,7 +744,7 @@ class OrdersPage:
         per = {p: sum(1 for o in self._orders if o["portal"] == p) for p in ("conrad", "kaufland", "ebay")}
         zr = "alle" if not (self._days.get() or "").isdigit() else f"letzte {self._days.get()} Tage"
         self._info.config(text=f"{len(self._orders)} Aufträge ({zr}; Conrad {per['conrad']}, Kaufland {per['kaufland']}, "
-                               f"eBay {per['ebay']}) · Stand {datetime.now():%H:%M}", fg=c["FG_DIM"])
+                               f"eBay {per['ebay']} – eBay liefert nur die letzten 90 Tage) · Stand {datetime.now():%H:%M}", fg=c["FG_DIM"])
         self._fill()
 
     def _shown(self) -> list:

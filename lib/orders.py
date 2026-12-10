@@ -202,12 +202,13 @@ def parse_ebay(el, ns: str) -> dict:
 
 
 def fetch_ebay(connections: dict, days=None, max_years: int = 2) -> list:
+    # eBay Trading API (GetOrders): nur die letzten 90 Tage abrufbar → hier hart auf 89 Tage begrenzt.
     """eBay liefert je Abfrage höchstens 90 Tage – längere Zeiträume (days=None: alles, bis max_years zurück) werden in
     90-Tage-Fenstern abgeholt; Doppelte (nach OrderID) fallen weg."""
     from lib import ebay_api as eb
     _env, cfg = eb.resolve_config(connections)
     now = datetime.now(timezone.utc)
-    span = int(days) if days else max_years * 365
+    span = min(int(days), 89) if days else 89
     seen, out = set(), []
     end = now
     remaining = span

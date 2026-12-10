@@ -67,14 +67,17 @@ def parse_order(o: dict) -> dict:
             "deadline": o.get("shipping_deadline") or ""}
 
 
-def fetch_orders(cfg: dict, days: int = 30, page: int = 100, max_orders: int = 1000) -> dict:
+def fetch_orders(cfg: dict, days=None, page: int = 100, max_orders: int = 20000) -> dict:
     """{orders: [...neueste zuerst], total, by_state: Counter, days}. Wirft MiraklError mit verständlicher Meldung."""
     c = MiraklClient(cfg, timeout=60, retries=1)
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ") if days else None
     orders, offset, total = [], 0, None
     while len(orders) < max_orders:
         try:
-            data = c.get_json("/api/orders", {"start_date": since, "max": page, "offset": offset})
+            q = {"max": page, "offset": offset}
+            if since:
+                q["start_date"] = since
+            data = c.get_json("/api/orders", q)
         except MiraklError as e:
             if e.status in (401, 403):
                 raise MiraklError("Conrad verweigert den Zugriff auf Aufträge (HTTP %s) – "
