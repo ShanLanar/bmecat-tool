@@ -246,8 +246,8 @@ _OTTO_STATES = [("ANNOUNCED", "Angekündigt", "run"), ("PROCESSABLE", "Zu versen
 def _otto_addr(a) -> dict:
     a = a if isinstance(a, dict) else {}
     street = " ".join(x for x in (_s(a.get("street")), _s(a.get("houseNumber"))) if x)
-    return {"name": " ".join(x for x in (_s(a.get("firstName")), _s(a.get("lastName"))) if x), "company": _s(a.get("additionalAddressInfo") or a.get("addition")),
-            "street": street, "zip": _s(a.get("postalCode")), "city": _s(a.get("city")), "country": _s(a.get("countryCode")),
+    return {"name": " ".join(x for x in (_s(a.get("firstName")), _s(a.get("lastName"))) if x), "company": _s(a.get("addition")),
+            "street": street, "zip": _s(a.get("zipCode") or a.get("postalCode")), "city": _s(a.get("city")), "country": _s(a.get("countryCode")),
             "email": _s(a.get("email")), "phone": _s(a.get("phoneNumber"))}
 
 
@@ -256,7 +256,7 @@ def _otto_money(m) -> float:
 
 
 def parse_otto(o: dict) -> dict:
-    """Auftrag aus GET /v4/orders (Felder tolerant gelesen – Aufbau nach Doku, noch nicht an echten Daten geprüft)."""
+    """Auftrag aus GET /v4/orders (Felder nach der OpenAPI-Spezifikation orders-v4; noch nicht an echten Daten geprüft)."""
     items = [i for i in (o.get("positionItems") or []) if isinstance(i, dict)]
     sts = [_s(i.get("fulfillmentStatus")) for i in items]
     state, label, grp = (sts[0] if sts else ""), (sts[0] if sts else "?"), "run"
@@ -280,7 +280,7 @@ def parse_otto(o: dict) -> dict:
     fees = sum(_otto_money(x.get("deliveryFeeAmount") or x.get("amount") or x) for x in (o.get("initialDeliveryFees") or [])
                if isinstance(x, dict))
     return {"portal": "otto", "id": _s(o.get("orderNumber") or o.get("salesOrderId")), "state": state, "state_label": label,
-            "group": grp, "created": _s(o.get("orderDate") or o.get("lifecycleChangeDate")), "currency": cur,
+            "group": grp, "created": _s(o.get("orderDate") or (o.get("orderLifecycleInformation") or {}).get("lifecycleChangeDate")), "currency": cur,
             "total": total + fees, "shipping": fees, "buyer": buyer, "ship_to": ship if (ship["street"] or ship["city"]) else buyer,
             "bill_to": bill, "lines": lines, "note": ""}
 

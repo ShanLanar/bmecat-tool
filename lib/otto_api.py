@@ -112,3 +112,24 @@ class OttoClient:
             if not nxt:
                 break
         return out
+
+    # ── Stammdaten (nur lesend) ──────────────────────────────────────────────
+    def brands(self, max_items: int = 100000) -> list:
+        """GET /v5/products/brands → [{id, name, usable, …}]  (seitenweise)."""
+        return self._paged_page("/v5/products/brands", "brands", max_items)
+
+    def category_groups(self, max_items: int = 100000) -> list:
+        """GET /v5/products/categories → Kategoriegruppen [{categoryGroup, categories[], attributes[], variationThemes[], title}]."""
+        return self._paged_page("/v5/products/categories", "categoryGroups", max_items)
+
+    def _paged_page(self, path: str, key: str, max_items: int, limit: int = 2000) -> list:
+        out, page = [], 0
+        while len(out) < max_items:
+            data = self.get_json(path, {"page": page, "limit": limit})
+            got = [x for x in (data.get(key) or []) if isinstance(x, dict)] if isinstance(data, dict) else []
+            out.extend(got)
+            has_next = isinstance(data, dict) and any(isinstance(l, dict) and l.get("rel") == "next" for l in (data.get("links") or []))
+            if not got or not has_next:
+                break
+            page += 1
+        return out
