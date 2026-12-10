@@ -72,10 +72,11 @@ def parse_conrad(o: dict) -> dict:
             "note": ""}
 
 
-def fetch_conrad(cfg: dict, days: int = 30, max_orders: int = 1000) -> list:
+def fetch_conrad(cfg: dict, days=None, max_orders: int = 100000) -> list:
+    """days=None: alle Aufträge ohne Zeitfilter (seitenweise)."""
     from lib.mirakl_api import MiraklClient, MiraklError, find_list
     c = MiraklClient(cfg, timeout=60, retries=1)
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ") if days else None
     out, offset = [], 0
     while len(out) < max_orders:
         try:
@@ -129,15 +130,17 @@ def parse_kaufland(order_id: str, units: list) -> dict:
             "lines": lines, "note": _s(u0.get("note"))}
 
 
-def fetch_kaufland(cfg: dict, days: int = 30, max_units: int = 5000) -> list:
+def fetch_kaufland(cfg: dict, days=None, max_units: int = 200000) -> list:
+    """days=None: alle Auftragspositionen aller Status ohne Zeitfilter."""
     from lib.kaufland_api import KauflandClient, KauflandError
     c = KauflandClient(cfg, timeout=60, retries=1)
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ") if days else None
     by_order: dict = {}
     n = 0
     for code, _l, _g in _KAUFLAND_STATES:
         try:
-            rows = c.pages("/order-units", {"status": code, "ts_created_from_iso": since}, limit=100, max_items=max_units)
+            rows = c.pages("/order-units", {"status": code, "ts_created_from_iso": since} if since else {"status": code},
+                           limit=100, max_items=max_units)
         except KauflandError as e:
             if e.status in (401, 403):
                 detail = (e.body or "").replace("\n", " ")[:160]
@@ -198,31 +201,44 @@ def parse_ebay(el, ns: str) -> dict:
             "buyer": buyer, "ship_to": ship, "bill_to": buyer, "lines": lines, "note": t(el, "BuyerCheckoutMessage")}
 
 
-def fetch_ebay(connections: dict, days: int = 30) -> list:
+def fetch_ebay(connections: dict, days=None, max_years: int = 2) -> list:
+    """eBay liefert je Abfrage höchstens 90 Tage – längere Zeiträume (days=None: alles, bis max_years zurück) werden in
+    90-Tage-Fenstern abgeholt; Doppelte (nach OrderID) fallen weg."""
     from lib import ebay_api as eb
     _env, cfg = eb.resolve_config(connections)
     now = datetime.now(timezone.utc)
-    frm = (now - timedelta(days=min(days, 90))).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    to = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    out, page, pages = [], 1, 1
-    while page <= pages:
-        body = (f"<CreateTimeFrom>{frm}</CreateTimeFrom><CreateTimeTo>{to}</CreateTimeTo><OrderRole>Seller</OrderRole>"
-                f"<OrderStatus>All</OrderStatus><DetailLevel>ReturnAll</DetailLevel>"
-                f"<Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>{page}</PageNumber></Pagination>")
-        root = eb.trading_call(cfg, "GetOrders", body)
-        pr = root.find(f"{{{eb._NS}}}PaginationResult")
-        if pr is not None:
-            pages = int(eb._t(pr, "TotalNumberOfPages", "1") or 1)
-        for el in root.findall(f"{{{eb._NS}}}OrderArray/{{{eb._NS}}}Order"):
-            out.append(parse_ebay(el, eb._NS))
-        page += 1
+    span = int(days) if days else max_years * 365
+    seen, out = set(), []
+    end = now
+    remaining = span
+    while remaining > 0:
+        win = min(remaining, 90)
+        start = end - timedelta(days=win)
+        frm, to = start.strftime("%Y-%m-%dT%H:%M:%S.000Z"), end.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        page, pages = 1, 1
+        while page <= pages:
+            body = (f"<CreateTimeFrom>{frm}</CreateTimeFrom><CreateTimeTo>{to}</CreateTimeTo><OrderRole>Seller</OrderRole>"
+                    f"<OrderStatus>All</OrderStatus><DetailLevel>ReturnAll</DetailLevel>"
+                    f"<Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>{page}</PageNumber></Pagination>")
+            root = eb.trading_call(cfg, "GetOrders", body)
+            pr = root.find(f"{{{eb._NS}}}PaginationResult")
+            if pr is not None:
+                pages = int(eb._t(pr, "TotalNumberOfPages", "1") or 1)
+            for el in root.findall(f"{{{eb._NS}}}OrderArray/{{{eb._NS}}}Order"):
+                o = parse_ebay(el, eb._NS)
+                if o["id"] and o["id"] not in seen:
+                    seen.add(o["id"])
+                    out.append(o)
+            page += 1
+        end = start
+        remaining -= win
     return out
 
 
 # ── Zusammenfassung ──────────────────────────────────────────────────────────
 
-def fetch_all(connections: dict, days: int = 30, portals=("conrad", "kaufland", "ebay")) -> dict:
-    """{orders: [...neueste zuerst], errors: {portal: text}, skipped: {portal: grund}}"""
+def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay")) -> dict:
+    """{orders: [...neueste zuerst], errors: {portal: text}, skipped: {portal: grund}}.  days=None: alle Aufträge, ohne Zeitfilter."""
     orders, errors, skipped = [], {}, {}
     for p in portals:
         try:

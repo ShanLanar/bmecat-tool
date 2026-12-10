@@ -615,8 +615,9 @@ class OrderStrip:
 
 
 class OrdersPage:
-    """Aufträge aller Portale (Conrad, Kaufland, eBay) – nur lesend – mit openTRANS-1.2-Vorschau des markierten Auftrags."""
-    REFRESH_MS = 5 * 60 * 1000
+    """Aufträge aller Portale (Conrad, Kaufland, eBay) – nur lesend, standardmäßig ALLE ohne Zeitfilter – mit
+    openTRANS-1.2-Vorschau des markierten Auftrags."""
+    REFRESH_MS = 10 * 60 * 1000
 
     def __init__(self, parent: tk.Frame, app, colors: dict, is_visible):
         self._p, self._app, self._c, self._visible = parent, app, colors, is_visible
@@ -631,8 +632,10 @@ class OrdersPage:
         top.columnconfigure(5, weight=1)
         tk.Label(top, text="Aufträge – nur lesend", bg=c["BG2"], fg=c["FG"], font=_FONT_HEAD).grid(row=0, column=0, padx=(0, 12))
         tk.Label(top, text="Zeitraum:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=1)
-        self._days = tk.StringVar(value="30")
-        ttk.Combobox(top, textvariable=self._days, values=["7", "30", "90", "365"], width=4, state="readonly").grid(row=0, column=2, padx=4)
+        self._days = tk.StringVar(value="Alle")
+        zc = ttk.Combobox(top, textvariable=self._days, values=["Alle", "7", "30", "90", "365"], width=5, state="readonly")
+        zc.grid(row=0, column=2, padx=4)
+        zc.bind("<<ComboboxSelected>>", lambda *_: self.refresh())
         tk.Label(top, text="Tage   Portal:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=3)
         self._pf = tk.StringVar(value="Alle")
         cb = ttk.Combobox(top, textvariable=self._pf, values=["Alle", "Conrad", "Kaufland", "eBay"], width=9, state="readonly")
@@ -694,7 +697,8 @@ class OrdersPage:
         from lib import orders as od
         self._busy = True
         self._info.config(text="lädt …", fg=self._c["FG_DIM"])
-        days = int(self._days.get() or 30)
+        d = (self._days.get() or "Alle").strip()
+        days = int(d) if d.isdigit() else None                      # "Alle": ohne Zeitfilter
 
         def _t():
             try:
@@ -737,7 +741,10 @@ class OrdersPage:
         tk.Label(self._strips, text="Otto und Netto: noch nicht angebunden (kein Zugang / keine API).", anchor="w", bg=c["BG"],
                  fg=c["FG_DIM"], font=_FONT_SM).pack(fill="x", anchor="w")
         from datetime import datetime
-        self._info.config(text=f"{len(self._orders)} Aufträge · Stand {datetime.now():%H:%M}", fg=c["FG_DIM"])
+        per = {p: sum(1 for o in self._orders if o["portal"] == p) for p in ("conrad", "kaufland", "ebay")}
+        zr = "alle" if not (self._days.get() or "").isdigit() else f"letzte {self._days.get()} Tage"
+        self._info.config(text=f"{len(self._orders)} Aufträge ({zr}; Conrad {per['conrad']}, Kaufland {per['kaufland']}, "
+                               f"eBay {per['ebay']}) · Stand {datetime.now():%H:%M}", fg=c["FG_DIM"])
         self._fill()
 
     def _shown(self) -> list:
@@ -748,7 +755,7 @@ class OrdersPage:
         from lib import conrad_orders as co
         self._tree.delete(*self._tree.get_children())
         self._map = {}
-        for o in self._shown()[:500]:
+        for o in self._shown():                                      # alle Aufträge, ohne Obergrenze
             iid = self._tree.insert("", "end", values=(o["portal"].capitalize() if o["portal"] != "ebay" else "eBay",
                                                        co._local(o["created"]), o["id"], o["state_label"], len(o["lines"]),
                                                        f"{o['total']:.2f} {o['currency']}"))
