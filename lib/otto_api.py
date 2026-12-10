@@ -122,10 +122,20 @@ class OttoClient:
         """GET /v5/products/categories → Kategoriegruppen [{categoryGroup, categories[], attributes[], variationThemes[], title}]."""
         return self._paged_page("/v5/products/categories", "categoryGroups", max_items)
 
-    def _paged_page(self, path: str, key: str, max_items: int, limit: int = 2000) -> list:
+    def _paged_page(self, path: str, key: str, max_items: int, limit: int = 100) -> list:
+        """Seitenweise (page ab 0). Bei 502/503/504 (Antwort zu groß/zu langsam) wird die Seitengröße halbiert."""
         out, page = [], 0
         while len(out) < max_items:
-            data = self.get_json(path, {"page": page, "limit": limit})
+            try:
+                data = self.get_json(path, {"page": page, "limit": limit})
+            except OttoError as e:
+                if e.status in (500, 502, 503, 504) and limit > 5:
+                    limit = max(5, limit // 2)
+                    page = len(out) // limit if out and len(out) % limit == 0 else (0 if not out else page)
+                    if out and len(out) % limit:
+                        raise OttoError(f"{path}: Server meldet {e.status} mitten im Abruf – bitte erneut versuchen.", e.status)
+                    continue
+                raise
             got = [x for x in (data.get(key) or []) if isinstance(x, dict)] if isinstance(data, dict) else []
             out.extend(got)
             has_next = isinstance(data, dict) and any(isinstance(l, dict) and l.get("rel") == "next" for l in (data.get("links") or []))
