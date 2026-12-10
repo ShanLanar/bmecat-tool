@@ -790,10 +790,40 @@ def render_kaufland(prof: dict, arts: list, tree, out_path: str, p: Callable) ->
     return {"articles": res["total"], "groups": 0, "mapped": res["ok"], "tree": None, "excluded": res["err"]}
 
 
+def render_otto(prof: dict, arts: list, tree, out_path: str, p: Callable) -> dict:
+    """OTTO: Probelauf – ordnet die eigenen Kategorien per Textvergleich OTTO-Kategorien zu (Bericht channels/otto_auto_mapping.csv)."""
+    import config as _cfg
+    import csv as _csv
+    from collections import Counter
+    from lib import conrad_spec as cs, conrad_automap as am, portal_maps as pm
+    spec_path = os.path.join(_cfg.BASE_DIR, "channels", "otto_spec.json")
+    if not os.path.exists(spec_path):
+        raise ValueError("channels/otto_spec.json fehlt – zuerst im Reiter Portale → OTTO 'Spezifikation von OTTO laden'.")
+    spec = cs.load_spec(spec_path)
+    manual = {k.upper(): v for k, v in pm.category_map(_cfg.BASE_DIR, "otto").items()}
+    auto = am.automap(arts, spec, _cfg.BASE_DIR, manual, p)
+    rp = am.write_report(auto, os.path.join(_cfg.BASE_DIR, "channels", "otto_auto_mapping.csv"))
+    p(f"  Prüfbericht Zuordnung: channels\\{os.path.basename(rp)} – Einträge in der Liste 'Kategorien' überstimmen die Automatik", tag="dim")
+    cnt = Counter()
+    for v in auto.values():
+        cnt[v["status"]] += v["count"]
+    with open(out_path, "w", encoding="utf-8-sig", newline="") as f:
+        w = _csv.writer(f, delimiter=";")
+        w.writerow(["status", "artikel"])
+        for st, n in sorted(cnt.items()):
+            w.writerow([st, n])
+    tot = sum(cnt.values())
+    p(f"OTTO-Zuordnung: {tot} Artikel, davon {cnt.get('SICHER', 0)} sicher, {cnt.get('PRÜFEN', 0)} zu prüfen, "
+      f"{cnt.get('KEIN TREFFER', 0)} ohne Treffer", tag="ok")
+    return {"articles": tot, "groups": len(auto), "mapped": cnt.get("SICHER", 0), "tree": None,
+            "excluded": cnt.get("KEIN TREFFER", 0)}
+
+
 RENDERERS = {
     "bmecat12": ("BMEcat 1.2 (XML)", ".xml", render_bmecat12),
     "conrad":   ("Conrad / Mirakl (CSV)", ".csv", render_conrad),
     "kaufland": ("Kaufland – Prüfung (CSV)", ".csv", render_kaufland),
+    "otto":     ("OTTO – Zuordnung (CSV)", ".csv", render_otto),
 }
 
 
@@ -846,7 +876,7 @@ def generate(prof: dict, progress_cb: Callable = None, file_progress_cb: Callabl
     label, ext, renderer = RENDERERS[fmt]
     p(f"Kundenkatalog '{prof.get('name')}' ({label}) …")
 
-    probe = bool(prof.get("probelauf")) and fmt in ("conrad", "kaufland")
+    probe = bool(prof.get("probelauf")) and fmt in ("conrad", "kaufland", "otto")
     if probe:
         prices = probe_prices(_cfg.DB_PATH, prof, p)
     else:

@@ -17,6 +17,7 @@ from datetime import datetime
 PORTALS = {
     "conrad":   "Conrad",
     "kaufland": "Kaufland",
+    "otto":     "OTTO",
     "netto":    "Netto",
 }
 

@@ -278,7 +278,7 @@ class KundenkatalogeTab:
         prof = self._save(quiet=True)
         if not prof:
             return
-        if not prof.get("price_lists") and not (prof.get("probelauf") and prof.get("format") in ("conrad", "kaufland")):
+        if not prof.get("price_lists") and not (prof.get("probelauf") and prof.get("format") in ("conrad", "kaufland", "otto")):
             messagebox.showwarning("PL-Nummer fehlt", "Bitte mindestens eine Preislisten-Nummer eintragen.",
                                    parent=self._parent)
             return

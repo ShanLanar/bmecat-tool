@@ -188,6 +188,8 @@ class _PortalPage:
                          ("Automatik-Vorschläge einfügen", self._insert_auto)]
             elif portal == "conrad" and kind == "value":
                 extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
+            elif portal == "otto" and kind == "category":
+                extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
             self.editors[kind] = MapEditor(f, c, portal, kind, extra)
         self._nb = nb
 
@@ -246,11 +248,13 @@ class _PortalPage:
         import config as _cfg
         kind = editor._kind
         fname, title = self._AUTO_FILES[kind]
+        if self._portal == "otto":
+            fname = "otto_auto_mapping.csv"
         path = pm.latest_report(_cfg.BASE_DIR, fname)
         if not path:
             messagebox.showinfo("Automatik-Vorschläge",
-                                "Noch kein Prüfbericht vorhanden. Erst einen Probelauf mit einem Conrad-Kundenkatalog "
-                                "starten – dann stehen die Vorschläge hier zur Verfügung.")
+                                "Noch kein Prüfbericht vorhanden. Erst die Automatik laufen lassen (Conrad: Probelauf, "
+                                "OTTO: 'Alle PIM-Artikel automatisch zuordnen') – dann stehen die Vorschläge hier zur Verfügung.")
             return
         lines = []
         with open(path, "r", encoding="utf-8-sig", newline="") as f:
@@ -283,15 +287,17 @@ class MappingSuggestPage:
     Übernehmen schreibt in die Kategorien-Liste (Reiter 'Kategorien'), die Vorrang vor der Automatik hat."""
     STATES = ["Alle", "Offen (nicht übernommen)", "SICHER", "PRÜFEN", "KEIN TREFFER", "Übernommen"]
 
-    def __init__(self, parent: tk.Frame, page, colors: dict, owner):
+    def __init__(self, parent: tk.Frame, page, colors: dict, owner, portal: str = "conrad"):
         self._page, self._c, self._owner = page, colors, owner
+        self._portal = portal
+        self._pl = {"conrad": "Conrad", "otto": "OTTO"}.get(portal, portal.capitalize())
         self._rows, self._map = [], {}
         c = colors
         parent.columnconfigure(0, weight=1)
         parent.rowconfigure(2, weight=1)
         head = tk.Frame(parent, bg=c["BG2"], padx=10, pady=6)
         head.grid(row=0, column=0, columnspan=2, sticky="ew")
-        tk.Label(head, text="Unsere Kategorien → Conrad-Produktgruppen (Vorschlag der Automatik; Übernehmen macht daraus eine feste "
+        tk.Label(head, text=f"Unsere Kategorien → {self._pl}-Kategorien (Vorschlag der Automatik; Übernehmen macht daraus eine feste "
                  "Zuordnung in der Liste 'Kategorien').", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w",
                  wraplength=1000, justify="left").pack(fill="x")
         flt = tk.Frame(parent, bg=c["BG"], padx=10, pady=4)
@@ -313,7 +319,7 @@ class MappingSuggestPage:
         cols = ("status", "count", "cat", "sug", "score", "src", "ean", "done")
         self._tree = ttk.Treeview(parent, columns=cols, show="headings", selectmode="extended")
         for k, h, w in (("status", "Status", 90), ("count", "Artikel", 60), ("cat", "Unsere Kategorie", 330),
-                        ("sug", "Vorschlag Conrad", 380), ("score", "Treffer", 55), ("src", "Quelle", 150),
+                        ("sug", f"Vorschlag {self._pl}", 380), ("score", "Treffer", 55), ("src", "Quelle", 150),
                         ("ean", "EAN-Abgleich", 140), ("done", "Zuordnung", 180)):
             self._tree.heading(k, text=h)
             self._tree.column(k, width=w, anchor="w")
@@ -328,10 +334,11 @@ class MappingSuggestPage:
         _btn(bar, c, "Vorschlag übernehmen", self._take, accent=True).pack(side="left", padx=(0, 6))
         _btn(bar, c, "Alternative …", self._alt).pack(side="left", padx=(0, 6))
         _btn(bar, c, "Eigene Gruppe …", self._own).pack(side="left", padx=(0, 6))
-        _btn(bar, c, "Nicht bei Conrad", self._exclude).pack(side="left", padx=(0, 6))
+        _btn(bar, c, f"Nicht bei {self._pl}", self._exclude).pack(side="left", padx=(0, 6))
         _btn(bar, c, "Alle sicheren übernehmen", self._take_sure).pack(side="left", padx=(0, 16))
         _btn(bar, c, "Neu berechnen", self._recompute).pack(side="right")
-        _btn(bar, c, "EAN prüfen …", self._ean_test).pack(side="right", padx=6)
+        if portal == "conrad":
+            _btn(bar, c, "EAN prüfen …", self._ean_test).pack(side="right", padx=6)
         _btn(bar, c, "↻", self.load).pack(side="right", padx=6)
         self.load()
 
@@ -342,7 +349,7 @@ class MappingSuggestPage:
 
     def load(self):
         import csv
-        path = pm.latest_report(self._base(), "conrad_auto_mapping.csv")
+        path = pm.latest_report(self._base(), f"{self._portal}_auto_mapping.csv")
         self._rows = []
         if path:
             with open(path, "r", encoding="utf-8-sig", newline="") as f:
@@ -356,7 +363,7 @@ class MappingSuggestPage:
         self._fill()
 
     def _manual(self) -> dict:
-        return pm.category_map(self._base(), "conrad")
+        return pm.category_map(self._base(), self._portal)
 
     def _fill(self):
         man = self._manual()
@@ -383,10 +390,12 @@ class MappingSuggestPage:
             self._map[iid] = r
             if len(self._map) >= 3000:
                 break
-        from lib import conrad_ean
-        cs = conrad_ean.cache_stats(self._base())
-        ean = (f" · EAN-Abgleich: {cs['bekannt']} von {cs['geprueft']} geprüften EANs bei Conrad bekannt"
-               if cs["geprueft"] else " · EAN-Abgleich: noch nicht gelaufen")
+        ean = ""
+        if self._portal == "conrad":
+            from lib import conrad_ean
+            cs = conrad_ean.cache_stats(self._base())
+            ean = (f" · EAN-Abgleich: {cs['bekannt']} von {cs['geprueft']} geprüften EANs bei Conrad bekannt"
+                   if cs["geprueft"] else " · EAN-Abgleich: noch nicht gelaufen")
         self._info.config(text=f"{len(self._rows)} Kategorien · {n_done} übernommen · {n_open} offen · zeigt {len(self._map)}{ean}")
 
     # ── Aktionen ─────────────────────────────────────────────────────────────
@@ -398,7 +407,7 @@ class MappingSuggestPage:
         if not pairs:
             return
         lines = [f'{c};"{g}"' if ";" in g else f"{c};{g}" for c, g in pairs]
-        res = pm.upsert_lines(self._base(), "conrad", "category", lines, f"Vorschlags-Ansicht ({label})")
+        res = pm.upsert_lines(self._base(), self._portal, "category", lines, f"Vorschlags-Ansicht ({label})")
         ed = self._page.editors["category"]
         ed._dirty = False
         ed.reload()
@@ -454,11 +463,11 @@ class MappingSuggestPage:
     def _exclude(self):
         rows = self._selected()
         if not rows:
-            messagebox.showinfo("Nicht bei Conrad", "Bitte Zeilen markieren.")
+            messagebox.showinfo(f"Nicht bei {self._pl}", "Bitte Zeilen markieren.")
             return
-        if messagebox.askyesno("Nicht bei Conrad", f"{len(rows)} Kategorie(n) ({sum(r['count'] for r in rows)} Artikel) "
-                               "bewusst NICHT zu Conrad schicken?"):
-            self._write([(r["code"], "-") for r in rows], "nicht bei Conrad")
+        if messagebox.askyesno(f"Nicht bei {self._pl}", f"{len(rows)} Kategorie(n) ({sum(r['count'] for r in rows)} Artikel) "
+                               f"bewusst NICHT zu {self._pl} schicken?"):
+            self._write([(r["code"], "-") for r in rows], f"nicht bei {self._pl}")
 
     def _ean_test(self):
         """Einzelne EANs direkt bei Conrad nachschlagen (zeigt, ob die Abfrage grundsätzlich funktioniert)."""
@@ -846,6 +855,24 @@ class PortaleTab:
             actions=[("Prüfung alle PIM-Artikel (Guideline)", self._kaufland_check),
                      ("Verbindung testen", self._kaufland_test)])
 
+        # OTTO
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._otto_frame = f
+        self._nb.add(f, text="  OTTO  ")
+        self._otto = _PortalPage(
+            f, app, c, "otto",
+            "OTTO Market (REST-API, nur lesend). Verbindung: Konfiguration → otto_api (Client-ID + Client-Secret aus OPC → "
+            "API-Zugriff; Sandbox: Host sandbox.api.otto.market). Zuerst 'Spezifikation von OTTO laden', dann die Automatik. "
+            "Die Listen gelten vor der Automatik.",
+            actions=[("Kategorievorschlag …", self._otto_suggest),
+                     ("Alle PIM-Artikel automatisch zuordnen", self._otto_autotest),
+                     ("Spezifikation von OTTO laden", self._otto_spec),
+                     ("Verbindung testen", self._otto_test)])
+        mf = tk.Frame(self._otto._nb, bg=c["BG"])
+        self._otto._nb.insert(0, mf, text="  Vorschläge  ")
+        self._otto_map = MappingSuggestPage(mf, self._otto, c, self._otto_owner, portal="otto")
+        self._otto._nb.select(mf)
+
         # Netto
         f = tk.Frame(self._nb, bg=c["BG"])
         self._nb.add(f, text="  Netto  ")
@@ -920,6 +947,157 @@ class PortaleTab:
                         f"{res['newly_required']} neue Pflichtfelder")
             self._conrad.set_status(msg, self._C["GREEN"])
         self._conrad.run_bg(work, done)
+
+    # ── OTTO ─────────────────────────────────────────────────────────────────
+    def _otto_test(self):
+        import config as _cfg
+        from lib.connection_test import _test_otto
+
+        def work(log):
+            return _test_otto("otto_api", _cfg.CONNECTIONS.get("otto_api", {}))
+
+        def done(res, err):
+            if err or not res:
+                self._otto.set_status(f"Fehler: {err}", self._C["RED"])
+            else:
+                self._otto.set_status(("✓ " if res.ok else "✗ ") + res.message, self._C["GREEN"] if res.ok else self._C["RED"])
+        self._otto.run_bg(work, done)
+
+    def _otto_spec(self):
+        import config as _cfg
+        from lib.otto_spec import refresh_spec
+
+        def work(log):
+            return refresh_spec(_cfg.BASE_DIR, _cfg.CONNECTIONS.get("otto_api", {}), progress_cb=lambda m, **k: log(m, **k))
+
+        def done(res, err):
+            if err:
+                self._otto.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("OTTO-Spezifikation", err)
+                return
+            self._otto.set_status(f"✓ {res['categories']} Kategorien in {res['groups']} Gruppen, {res['attributes']} Attribute, "
+                                  f"{res['brands']} Marken geladen.", self._C["GREEN"])
+        self._otto.run_bg(work, done)
+
+    def _otto_autotest(self):
+        """Probelauf über alle aktiven PIM-Artikel: ordnet unsere Kategorien OTTO-Kategorien zu (Bericht + Vorschläge-Tabelle)."""
+        import config as _cfg
+        from lib import kundenkatalog as kk
+        name = "OTTO Automatik-Test"
+        path = os.path.join(kk.profile_dir(_cfg.BASE_DIR), kk._safe_name(name) + ".json")
+        prof = kk.load_profile(path) if os.path.exists(path) else json.loads(json.dumps(kk.DEFAULT_PROFILE))
+        prof.update({"name": name, "catalog_id": prof.get("catalog_id") or "OTTO_TEST", "format": "otto",
+                     "probelauf": True, "sources": "db"})
+        if not messagebox.askyesno("OTTO-Zuordnung", "Alle aktiven Artikel der Artikel-DB prüfen und unsere Kategorien "
+                                   "OTTO-Kategorien zuordnen (nichts wird übertragen)?\n\nFortschritt im Hauptlog."):
+            return
+
+        def work(log):
+            return kk.generate(prof, progress_cb=log)
+
+        def done(res, err):
+            if err:
+                self._otto.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("OTTO-Zuordnung", err)
+                return
+            self._otto_map.load()
+            self._otto.set_status(f"✓ {res.get('articles', 0)} Artikel geprüft – Ergebnis im Reiter 'Vorschläge'.", self._C["GREEN"])
+        self._otto.run_bg(work, done)
+
+    def _otto_owner(self, prefill=None, recompute=False):
+        if recompute:
+            self._otto_autotest()
+        else:
+            self._otto_suggest(prefill)
+
+    def _otto_suggest(self, prefill=None):
+        """Fenster: zu einem Artikel die passende OTTO-Kategorie vorschlagen."""
+        import config as _cfg
+        from lib import otto_suggest as osg
+        c = self._C
+        win = tk.Toplevel(self._parent)
+        win.title("OTTO – Kategorievorschlag")
+        win.configure(bg=c["BG"])
+        win.geometry("900x480")
+        win.columnconfigure(1, weight=1)
+        win.rowconfigure(5, weight=1)
+        fields = {}
+        for i, (key, label, hint) in enumerate((
+                ("title", "Artikelbezeichnung", "z. B. Kugelschreiber blau 0,5 mm"),
+                ("brand", "Marke (optional)", ""),
+                ("keywords", "Schlagwörter (optional)", "Komma-getrennt"),
+                ("category", "Eigene Kategorie (optional)", "z. B. Schreibgeräte / Kugelschreiber"))):
+            tk.Label(win, text=label, bg=c["BG"], fg=c["FG"], font=_FONT_SM, anchor="w").grid(row=i, column=0, padx=10, pady=3, sticky="w")
+            v = tk.StringVar()
+            e = tk.Entry(win, textvariable=v, bg=c["BG3"], fg=c.get("FG_INPUT", c["FG"]),
+                         insertbackground=c.get("FG_INPUT", c["FG"]), relief="flat", bd=3, font=_FONT)
+            e.grid(row=i, column=1, padx=6, pady=3, sticky="ew")
+            tk.Label(win, text=hint, bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w").grid(row=i, column=2, padx=6, sticky="w")
+            fields[key] = v
+            if prefill and prefill.get(key):
+                v.set(prefill[key])
+        status = tk.Label(win, text="", bg=c["BG"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w")
+        status.grid(row=4, column=0, columnspan=3, padx=10, sticky="ew")
+        tree = ttk.Treeview(win, columns=("score", "gruppe", "code"), show="headings", height=8)
+        for k, h, w in (("score", "Treffer", 60), ("gruppe", "OTTO-Gruppe / Kategorie", 560), ("code", "Kategorie (Upload)", 200)):
+            tree.heading(k, text=h)
+            tree.column(k, width=w, anchor="w")
+        tree.grid(row=5, column=0, columnspan=3, sticky="nsew", padx=10, pady=6)
+        results = {}
+
+        def go(_e=None):
+            tree.delete(*tree.get_children())
+            results.clear()
+            args = {k: v.get().strip() for k, v in fields.items()}
+            if not any(args.values()):
+                status.config(text="Bitte mindestens Bezeichnung oder Kategorie eingeben.", fg=c["RED"])
+                return
+            status.config(text="sucht …", fg=c["FG_DIM"])
+
+            def work():
+                try:
+                    res, err = osg.suggest(_cfg.BASE_DIR, args["title"], args["brand"], args["keywords"], args["category"]), None
+                except Exception as exc:
+                    res, err = None, str(exc)
+                win.after(0, lambda: show(res, err))
+            threading.Thread(target=work, daemon=True).start()
+
+        def show(res, err):
+            if err:
+                status.config(text=err, fg=c["RED"])
+                return
+            for r in res:
+                iid = tree.insert("", "end", values=(f"{r['score']:.2f}", r["group"], r["code"]))
+                results[iid] = r
+            status.config(text=f"{len(res)} Vorschläge." if res else "Keine Vorschläge.", fg=c["FG_DIM"])
+
+        def adopt():
+            sel = tree.selection()
+            r = results.get(sel[0]) if sel else None
+            cat = fields["category"].get().strip()
+            if not r:
+                messagebox.showinfo("Übernehmen", "Bitte eine Zeile markieren.", parent=win)
+                return
+            if not cat:
+                messagebox.showinfo("Übernehmen", "Zum Übernehmen bitte oben die eigene Kategorie eintragen.", parent=win)
+                return
+            key = (prefill or {}).get("code") or cat
+            line = f'{key};"{r["group"]}"' if ";" in r["group"] else f"{key};{r['group']}"
+            res = pm.upsert_lines(_cfg.BASE_DIR, "otto", "category", [line], "Kategorievorschlag")
+            ed = self._otto.editors["category"]
+            ed._dirty = False
+            ed.reload()
+            self._otto.set_status(("✓ in die Kategorien-Liste eingetragen: " if res.get("ok") else "NICHT gespeichert: ") + line,
+                                  self._C["GREEN"] if res.get("ok") else self._C["RED"])
+            self._otto_map.load()
+            win.destroy()
+
+        bar = tk.Frame(win, bg=c["BG"])
+        bar.grid(row=6, column=0, columnspan=3, sticky="e", padx=10, pady=(0, 8))
+        _btn(bar, c, "Vorschlag holen", go, accent=True).pack(side="left", padx=4)
+        _btn(bar, c, "Als Zuordnung übernehmen", adopt).pack(side="left", padx=4)
+        _btn(bar, c, "Schließen", win.destroy).pack(side="left", padx=4)
+        win.bind("<Return>", go)
 
     def _kaufland_check(self):
         """Probelauf über alle aktiven PIM-Artikel: Verstöße gegen die Kaufland-Produktdaten-Guideline (ohne API, ohne Upload)."""
