@@ -11,7 +11,7 @@
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay"}
+PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay", "otto": "OTTO"}
 
 
 def _f(v, default=0.0) -> float:
@@ -236,6 +236,81 @@ def fetch_ebay(connections: dict, days=None, max_years: int = 2) -> list:
     return out
 
 
+# ── OTTO ─────────────────────────────────────────────────────────────────────
+
+_OTTO_STATES = [("ANNOUNCED", "Angekündigt", "run"), ("PROCESSABLE", "Zu versenden", "todo"), ("SENT", "Versendet", "ok"),
+                ("RETURNED", "Retourniert", "bad"), ("CANCELLED_BY_PARTNER", "Storniert (Partner)", "bad"),
+                ("CANCELLED_BY_MARKETPLACE", "Storniert (OTTO)", "bad")]
+
+
+def _otto_addr(a) -> dict:
+    a = a if isinstance(a, dict) else {}
+    street = " ".join(x for x in (_s(a.get("street")), _s(a.get("houseNumber"))) if x)
+    return {"name": " ".join(x for x in (_s(a.get("firstName")), _s(a.get("lastName"))) if x), "company": _s(a.get("additionalAddressInfo") or a.get("addition")),
+            "street": street, "zip": _s(a.get("postalCode")), "city": _s(a.get("city")), "country": _s(a.get("countryCode")),
+            "email": _s(a.get("email")), "phone": _s(a.get("phoneNumber"))}
+
+
+def _otto_money(m) -> float:
+    return _f(m.get("amount")) if isinstance(m, dict) else _f(m)
+
+
+def parse_otto(o: dict) -> dict:
+    """Auftrag aus GET /v4/orders (Felder tolerant gelesen – Aufbau nach Doku, noch nicht an echten Daten geprüft)."""
+    items = [i for i in (o.get("positionItems") or []) if isinstance(i, dict)]
+    sts = [_s(i.get("fulfillmentStatus")) for i in items]
+    state, label, grp = (sts[0] if sts else ""), (sts[0] if sts else "?"), "run"
+    for code, lab, g in _OTTO_STATES:                                   # frühester offener Status bestimmt den Auftrag
+        if code in sts:
+            state, label, grp = code, lab, g
+            break
+    ship, bill = _otto_addr(o.get("deliveryAddress")), _otto_addr(o.get("invoiceAddress"))
+    buyer = dict(bill if (bill["street"] or bill["city"]) else ship)
+    buyer["email"] = buyer["email"] or _s(o.get("customerEmail"))
+    lines, total, cur = [], 0.0, "EUR"
+    for i in items:
+        prod = i.get("product") or {}
+        price = i.get("itemValueReducedGrossPrice") or i.get("itemValueGrossPrice") or {}
+        gross = _otto_money(price)
+        cur = _s(price.get("currency")) or cur if isinstance(price, dict) else cur
+        total += gross
+        vr = prod.get("vatRate")
+        lines.append({"sku": _s(prod.get("sku")), "ean": _s(prod.get("ean")), "title": _s(prod.get("productTitle")), "qty": 1,
+                      "unit": gross, "vat": _f(vr) if vr not in (None, "") else None, "gross": gross})
+    fees = sum(_otto_money(x.get("deliveryFeeAmount") or x.get("amount") or x) for x in (o.get("initialDeliveryFees") or [])
+               if isinstance(x, dict))
+    return {"portal": "otto", "id": _s(o.get("orderNumber") or o.get("salesOrderId")), "state": state, "state_label": label,
+            "group": grp, "created": _s(o.get("orderDate") or o.get("lifecycleChangeDate")), "currency": cur,
+            "total": total + fees, "shipping": fees, "buyer": buyer, "ship_to": ship if (ship["street"] or ship["city"]) else buyer,
+            "bill_to": bill, "lines": lines, "note": ""}
+
+
+def fetch_otto(cfg: dict, days=None, max_orders: int = 200000) -> list:
+    """days=None: alle Aufträge aller Status (je Status abgefragt, Doppelte nach salesOrderId entfernt). Nur lesend."""
+    from lib.otto_api import OttoClient, OttoError
+    c = OttoClient(cfg, timeout=60, retries=1)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ") if days else None
+    seen, out = set(), []
+    for code, _l, _g in _OTTO_STATES:
+        p = {"fulfillmentStatus": code, "limit": 128}
+        if since:
+            p["fromDate"] = since
+        try:
+            rows = c.pages("/v4/orders", p, max_items=max_orders)
+        except OttoError as e:
+            if e.status == 400 and "limit" in p:                    # Seitengröße nicht akzeptiert → ohne
+                p.pop("limit")
+                rows = c.pages("/v4/orders", p, max_items=max_orders)
+            else:
+                raise
+        for r in rows:
+            sid = _s(r.get("salesOrderId") or r.get("orderNumber"))
+            if sid and sid not in seen:
+                seen.add(sid)
+                out.append(parse_otto(r))
+    return out
+
+
 # ── Zusammenfassung ──────────────────────────────────────────────────────────
 
 def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay")) -> dict:
@@ -255,6 +330,12 @@ def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay
                     skipped[p] = "keine Keys eingetragen"
                     continue
                 orders += fetch_kaufland(cfg, days)
+            elif p == "otto":
+                cfg = connections.get("otto_api", {})
+                if not (cfg.get("client_id") and cfg.get("client_secret")):
+                    skipped[p] = "keine Zugangsdaten eingetragen"
+                    continue
+                orders += fetch_otto(cfg, days)
             elif p == "ebay":
                 from lib import ebay_api as eb
                 _env, cfg = eb.resolve_config(connections)

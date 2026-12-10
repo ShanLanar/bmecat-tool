@@ -166,6 +166,28 @@ def _test_kaufland(name: str, cfg: dict) -> TestResult:
         return TestResult(name, False, f"{type(e).__name__}: {e}")
 
 
+def _test_otto(name: str, cfg: dict) -> TestResult:
+    """OTTO Market API: Token holen (Client-Credentials) und eine kleine Marken-Abfrage (nur lesend)."""
+    import time
+    from lib.otto_api import OttoClient, OttoError
+    if not (cfg.get("client_id") or "").strip() or not (cfg.get("client_secret") or "").strip():
+        return TestResult(name, False, "nicht konfiguriert (Client-ID/-Secret leer) – übersprungen")
+    t0 = time.monotonic()
+    try:
+        c = OttoClient(cfg, timeout=30, retries=1)
+        st, _b = c._request("GET", "/v5/products/brands", {"limit": 1})
+        ms = round((time.monotonic() - t0) * 1000)
+        if st in (401, 403):
+            return TestResult(name, False, f"{c.base}: Anmeldung ok, aber Zugriff abgelehnt (HTTP {st}) – Scope 'products' im App-Zugang?")
+        if st >= 400:
+            return TestResult(name, False, f"{c.base}: HTTP {st}")
+        return TestResult(name, True, f"{c.base}: Zugang akzeptiert", ms)
+    except OttoError as e:
+        return TestResult(name, False, str(e))
+    except Exception as e:
+        return TestResult(name, False, f"{type(e).__name__}: {e}")
+
+
 def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
     """Testet alle Verbindungen aus config.CONNECTIONS sequenziell."""
     from config import CONNECTIONS
@@ -185,6 +207,8 @@ def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
             r = _test_mirakl(name, cfg)
         elif protocol == "kaufland-api":
             r = _test_kaufland(name, cfg)
+        elif protocol == "otto-api":
+            r = _test_otto(name, cfg)
         else:
             r = _test_ftp(name, cfg)
 

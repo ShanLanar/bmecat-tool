@@ -166,6 +166,16 @@ CONNECTIONS = {
         "storefront":  "de",
         "allow_write": "false",       # true erst, wenn Uploads zu Kaufland freigegeben sind (sonst nur lesen)
     },
+    # OTTO Market (REST): Aufträge, Kategorien/Marken. Zugang: OTTO Partner Connect (OPC) → API-Zugriff → Neue App
+    # (Client-ID + Client-Secret). host: api.otto.market (live) oder sandbox.api.otto.market (Test).
+    "otto_api": {
+        "host":          "api.otto.market",
+        "protocol":      "otto-api",
+        "client_id":     "",
+        "client_secret": "",
+        "scope":         "orders products",
+        "allow_write":   "false",     # true erst, wenn Uploads zu OTTO freigegeben sind (sonst nur lesen)
+    },
     "ebay_sandbox": {
         "host":          "api.sandbox.ebay.com",
         "protocol":      "ebay-api",

@@ -253,6 +253,13 @@ class ConfigEditor(tk.Toplevel):
         ("storefront",  "Storefront (de)",               False),
     ]
 
+    OTTO_FIELDS = [
+        ("host",          "Host (api.otto.market | sandbox.api.otto.market)", False),
+        ("client_id",     "Client-ID",                  False),
+        ("client_secret", "Client-Secret",              True),
+        ("scope",         "Scopes (orders products)",   False),
+    ]
+
     def _conn_fields(self, conn_name: str, conn_cfg: dict) -> list:
         if conn_cfg.get("protocol") == "ebay-api":
             return [f for f in self.EBAY_FIELDS if f[0] in conn_cfg]
@@ -260,6 +267,8 @@ class ConfigEditor(tk.Toplevel):
             return self.MIRAKL_FIELDS
         if conn_cfg.get("protocol") == "kaufland-api":
             return self.KAUFLAND_FIELDS
+        if conn_cfg.get("protocol") == "otto-api":
+            return self.OTTO_FIELDS
         return self.CONN_FIELDS
 
     def _populate(self):
