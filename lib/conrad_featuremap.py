@@ -275,13 +275,13 @@ def automap(arts: list, spec: dict, category_for, builtin: dict, manual_features
     return {"features": feats, "values": vals}
 
 
-def write_reports(res: dict, base_dir: str):
+def write_reports(res: dict, base_dir: str, prefix: str = "conrad"):
     d = os.path.join(base_dir, "channels")
     os.makedirs(d, exist_ok=True)
     order = {"PRÜFEN": 0, "KEIN TREFFER": 1, "SICHER": 2, "KERN": 3, "GLEICH": 4, "VORGABE": 5}
     from lib.portal_maps import open_report
     paths = []
-    f, pth = open_report(os.path.join(d, "conrad_auto_merkmale.csv"))
+    f, pth = open_report(os.path.join(d, f"{prefix}_auto_merkmale.csv"))
     paths.append(pth)
     with f:
         w = csv.writer(f, delimiter=";")
@@ -291,7 +291,7 @@ def write_reports(res: dict, base_dir: str):
             alt = [f"{c} ({lab}) {s}" for c, lab, s in v["alternatives"]] + ["", "", ""]
             w.writerow([v["status"], v["count"], v["name"], v["label"], v.get("attr", ""), round(v["score"], 3),
                         v["coverage"], v["example"], alt[0], alt[1], alt[2]])
-    f, pth = open_report(os.path.join(d, "conrad_auto_werte.csv"))
+    f, pth = open_report(os.path.join(d, f"{prefix}_auto_werte.csv"))
     paths.append(pth)
     with f:
         w = csv.writer(f, delimiter=";")

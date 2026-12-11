@@ -813,6 +813,28 @@ def render_otto(prof: dict, arts: list, tree, out_path: str, p: Callable) -> dic
         for st, n in sorted(cnt.items()):
             w.writerow([st, n])
     tot = sum(cnt.values())
+    # Merkmale und Werte: unsere Merkmale gegen die OTTO-Attribute der jeweils zugeordneten Kategoriegruppe
+    cat_map = pm.category_map(_cfg.BASE_DIR, "otto")
+    sure = {k.upper(): v["group"] for k, v in auto.items() if v["status"] == "SICHER" and v["group"]}
+
+    def category_for(art: dict) -> str:
+        path = art.get("kk_path") or []
+        c = pm.category_lookup(cat_map, path)                           # Liste im Reiter Portale hat Vorrang
+        if c and c != "-":
+            return c
+        if path and path[-1][0].upper() in sure:
+            return sure[path[-1][0].upper()]
+        return ""
+
+    try:
+        from lib import conrad_featuremap as fmz
+        fres = fmz.automap(arts, spec, category_for, {}, {k.lower(): v for k, v in pm.feature_map(_cfg.BASE_DIR, "otto").items()},
+                           pm.value_map(_cfg.BASE_DIR, "otto"), p)
+        rps = fmz.write_reports(fres, _cfg.BASE_DIR, "otto")
+        p("  Prüfberichte: " + ", ".join("channels\\" + os.path.basename(x) for x in rps)
+          + " – Einträge in den Listen überstimmen die Automatik", tag="dim")
+    except Exception as exc:
+        p(f"OTTO-Merkmale/Werte übersprungen: {exc}", tag="warn")
     p(f"OTTO-Zuordnung: {tot} Artikel, davon {cnt.get('SICHER', 0)} sicher, {cnt.get('PRÜFEN', 0)} zu prüfen, "
       f"{cnt.get('KEIN TREFFER', 0)} ohne Treffer", tag="ok")
     return {"articles": tot, "groups": len(auto), "mapped": cnt.get("SICHER", 0), "tree": None,

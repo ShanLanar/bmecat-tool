@@ -32,8 +32,10 @@ def build_spec(category_groups: list, brands: list = None) -> dict:
             level = _LEVEL_WORDS.get(_s(a.get("relevance")).upper(), "optional")
             lvl[level].append(name)
             allowed = [_s(x) for x in (a.get("allowedValues") or a.get("recommendedValues") or []) if _s(x)]
-            if allowed and (level != "optional") and name not in lists:
-                lists[name] = allowed
+            if allowed:                                   # Vereinigung über alle Gruppen, Reihenfolge der Doku bleibt
+                have = lists.setdefault(name, [])
+                seen = set(have)
+                have.extend(x for x in allowed if x not in seen and not seen.add(x))
             attrs.setdefault(name, {"code": name, "label": name, "description": _s(a.get("description")),
                                     "example": ", ".join(_s(x) for x in (a.get("exampleValues") or [])[:3]),
                                     "type": _s(a.get("type")), "unit": _s(a.get("unit")),

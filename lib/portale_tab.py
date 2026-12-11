@@ -188,7 +188,7 @@ class _PortalPage:
                          ("Automatik-Vorschläge einfügen", self._insert_auto)]
             elif portal == "conrad" and kind == "value":
                 extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
-            elif portal == "otto" and kind == "category":
+            elif portal == "otto":
                 extra = [("Automatik-Vorschläge einfügen", self._insert_auto)]
             self.editors[kind] = MapEditor(f, c, portal, kind, extra)
         self._nb = nb
@@ -249,7 +249,7 @@ class _PortalPage:
         kind = editor._kind
         fname, title = self._AUTO_FILES[kind]
         if self._portal == "otto":
-            fname = "otto_auto_mapping.csv"
+            fname = fname.replace("conrad_", "otto_")
         path = pm.latest_report(_cfg.BASE_DIR, fname)
         if not path:
             messagebox.showinfo("Automatik-Vorschläge",
