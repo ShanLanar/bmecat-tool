@@ -833,8 +833,33 @@ def render_otto(prof: dict, arts: list, tree, out_path: str, p: Callable) -> dic
         rps = fmz.write_reports(fres, _cfg.BASE_DIR, "otto")
         p("  Prüfberichte: " + ", ".join("channels\\" + os.path.basename(x) for x in rps)
           + " – Einträge in den Listen überstimmen die Automatik", tag="dim")
+        fm, vm = fmz.usable(fres, "sure")
     except Exception as exc:
         p(f"OTTO-Merkmale/Werte übersprungen: {exc}", tag="warn")
+        fm, vm = {}, {}
+
+    # Umsetzer: OTTO-Produktdaten als Vorschau (nichts wird gesendet)
+    import json as _json
+    from lib import otto_export as oe, conrad_export as ce
+    ocfg = dict(prof.get("otto") or {})
+    if prof.get("mime_root"):
+        ocfg.setdefault("image_base", prof["mime_root"])
+    conv = oe.convert_all(arts, spec, ocfg, category_for, lambda a: _aid(a, prof),
+                          {**fm, **{k.lower(): v for k, v in pm.feature_map(_cfg.BASE_DIR, "otto").items()}},
+                          {**vm, **pm.value_map(_cfg.BASE_DIR, "otto")}, p)
+    prev = os.path.join(_cfg.BASE_DIR, "channels", "otto_vorschau.json")
+    with open(prev, "w", encoding="utf-8") as f:
+        _json.dump({"hinweis": "VORSCHAU – nichts wurde an OTTO gesendet", "uebertragbar": len(conv["products"]),
+                    "geprueft": len(arts), "produkte": conv["products"][:300]}, f, ensure_ascii=False, indent=1)
+    ce.write_report(conv["report"], out_path[:-4] + "_luecken.csv")
+    try:
+        ce.write_report(conv["report"], os.path.join(_cfg.BASE_DIR, "channels", "otto_luecken.csv"))
+    except OSError as exc:                                              # z. B. in Excel geöffnet
+        p(f"  channels\\otto_luecken.csv nicht schreibbar: {exc}", tag="warn")
+    ce.write_probe_summary(conv["outcomes"], out_path)
+    n_ok = sum(1 for o in conv["outcomes"] if o[2])
+    p(f"OTTO-Umsetzer: {n_ok} von {len(arts)} Artikeln wären übertragbar ({n_ok * 100 // max(len(arts), 1)} %). "
+      f"Vorschau: channels\\otto_vorschau.json (erste 300), Lücken: {os.path.basename(out_path[:-4])}_luecken.csv", tag="ok")
     p(f"OTTO-Zuordnung: {tot} Artikel, davon {cnt.get('SICHER', 0)} sicher, {cnt.get('PRÜFEN', 0)} zu prüfen, "
       f"{cnt.get('KEIN TREFFER', 0)} ohne Treffer", tag="ok")
     return {"articles": tot, "groups": len(auto), "mapped": cnt.get("SICHER", 0), "tree": None,

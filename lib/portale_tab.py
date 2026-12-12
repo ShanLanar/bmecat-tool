@@ -866,6 +866,8 @@ class PortaleTab:
             "Die Listen gelten vor der Automatik.",
             actions=[("Kategorievorschlag …", self._otto_suggest),
                      ("Alle PIM-Artikel automatisch zuordnen", self._otto_autotest),
+                     ("Vorschau OTTO-Produktdaten …", self._otto_preview),
+                     ("Lückenbericht öffnen", lambda: self._open_file(os.path.join(__import__("config").BASE_DIR, "channels", "otto_luecken.csv"))),
                      ("Spezifikation von OTTO laden", self._otto_spec),
                      ("Verbindung testen", self._otto_test)])
         mf = tk.Frame(self._otto._nb, bg=c["BG"])
@@ -1003,6 +1005,45 @@ class PortaleTab:
             self._otto_map.load()
             self._otto.set_status(f"✓ {res.get('articles', 0)} Artikel geprüft – Ergebnis im Reiter 'Vorschläge'.", self._C["GREEN"])
         self._otto.run_bg(work, done)
+
+    def _otto_preview(self):
+        """Fenster: so würden unsere Artikel als OTTO-Produktdaten (JSON) aussehen – aus dem letzten Lauf, nichts wird gesendet."""
+        import config as _cfg
+        path = os.path.join(_cfg.BASE_DIR, "channels", "otto_vorschau.json")
+        if not os.path.exists(path):
+            messagebox.showinfo("Vorschau", "Noch keine Vorschau. Erst 'Alle PIM-Artikel automatisch zuordnen' ausführen.")
+            return
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        prods = data.get("produkte") or []
+        c = self._C
+        win = tk.Toplevel(self._parent)
+        win.title("OTTO – Vorschau der Produktdaten (nichts wird gesendet)")
+        win.configure(bg=c["BG"])
+        win.geometry("1000x620")
+        win.columnconfigure(1, weight=1)
+        win.rowconfigure(1, weight=1)
+        tk.Label(win, text=f"{data.get('uebertragbar', 0)} von {data.get('geprueft', 0)} Artikeln wären übertragbar – gezeigt: "
+                 f"die ersten {len(prods)}. Fehlerhafte Artikel stehen im Lückenbericht.", bg=c["BG"], fg=c["FG_DIM"],
+                 font=_FONT_SM, anchor="w").grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=6)
+        lb = tk.Listbox(win, width=34, bg=c["BG3"], fg=c.get("FG_INPUT", c["FG"]), font=_FONT_SM, exportselection=False)
+        lb.grid(row=1, column=0, sticky="ns", padx=(10, 4), pady=4)
+        txt = tk.Text(win, bg=c["BG3"], fg=c.get("FG_INPUT", c["FG"]), font=("Consolas", 9), wrap="none")
+        txt.grid(row=1, column=1, sticky="nsew", padx=(4, 10), pady=4)
+        for pr in prods:
+            lb.insert("end", f"{pr.get('sku', '')}  {pr.get('ean', '')}")
+
+        def show(_e=None):
+            sel = lb.curselection()
+            if not sel:
+                return
+            txt.delete("1.0", "end")
+            txt.insert("1.0", json.dumps(prods[sel[0]], ensure_ascii=False, indent=2))
+        lb.bind("<<ListboxSelect>>", show)
+        if prods:
+            lb.selection_set(0)
+            show()
+        _btn(win, c, "Schließen", win.destroy).grid(row=2, column=1, sticky="e", padx=10, pady=6)
 
     def _otto_owner(self, prefill=None, recompute=False):
         if recompute:
