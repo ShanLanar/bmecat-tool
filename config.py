@@ -381,4 +381,8 @@ ARTICLE_THRESHOLDS = {
 
 # ── Eigene Absenderdaten für die openTRANS-Vorschau der Aufträge (Reiter Portale → Aufträge) ──────────────────
 # Erscheinen als Lieferant (supplier) in der Bestell-Vorschau. Nur Anzeige, es wird nichts gesendet.
+# Unite/Mercateo: Bestellungen kommen als openTRANS per E-Mail. Mails (.eml) oder die XML-Dateien hier ablegen;
+# leer = Ordner "orders_unite" im Tool-Verzeichnis. Nur lesend.
+UNITE_ORDERS_DIR = ""
+
 OPENTRANS_SUPPLIER = {"id": "", "name": "", "street": "", "zip": "", "city": "", "country": "DE"}

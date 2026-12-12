@@ -647,7 +647,7 @@ class OrdersPage:
         zc.bind("<<ComboboxSelected>>", lambda *_: self.refresh())
         tk.Label(top, text="Tage   Portal:", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM).grid(row=0, column=3)
         self._pf = tk.StringVar(value="Alle")
-        cb = ttk.Combobox(top, textvariable=self._pf, values=["Alle", "Conrad", "Kaufland", "eBay", "OTTO"], width=9, state="readonly")
+        cb = ttk.Combobox(top, textvariable=self._pf, values=["Alle", "Conrad", "Kaufland", "eBay", "OTTO", "Unite"], width=9, state="readonly")
         cb.grid(row=0, column=4, padx=4)
         cb.bind("<<ComboboxSelected>>", lambda *_: self._fill())
         self._info = tk.Label(top, text="", bg=c["BG2"], fg=c["FG_DIM"], font=_FONT_SM, anchor="w")
@@ -729,7 +729,7 @@ class OrdersPage:
         self._orders = res["orders"]
         colors = {"todo": c.get("YELLOW", "#e0b000"), "ok": c["GREEN"], "bad": c["RED"], "run": c["FG"]}
         summ = od.summarize(self._orders)
-        for portal in ("conrad", "kaufland", "ebay", "otto"):
+        for portal in ("conrad", "kaufland", "ebay", "otto", "unite"):
             row = tk.Frame(self._strips, bg=c["BG"])
             row.pack(fill="x", anchor="w")
             tk.Label(row, text=f"{od.PORTAL_LABELS[portal]}:", width=10, anchor="w", bg=c["BG"], fg=c["FG_DIM"],
@@ -750,7 +750,7 @@ class OrdersPage:
         tk.Label(self._strips, text="Otto und Netto: noch nicht angebunden (kein Zugang / keine API).", anchor="w", bg=c["BG"],
                  fg=c["FG_DIM"], font=_FONT_SM).pack(fill="x", anchor="w")
         from datetime import datetime
-        per = {p: sum(1 for o in self._orders if o["portal"] == p) for p in ("conrad", "kaufland", "ebay", "otto")}
+        per = {p: sum(1 for o in self._orders if o["portal"] == p) for p in ("conrad", "kaufland", "ebay", "otto", "unite")}
         zr = "alle" if not (self._days.get() or "").isdigit() else f"letzte {self._days.get()} Tage"
         self._info.config(text=f"{len(self._orders)} Aufträge ({zr}; Conrad {per['conrad']}, Kaufland {per['kaufland']}, "
                                f"eBay {per['ebay']} – eBay liefert nur die letzten 90 Tage) · Stand {datetime.now():%H:%M}", fg=c["FG_DIM"])

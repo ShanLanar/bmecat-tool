@@ -8,10 +8,11 @@
 #   lines [{sku, ean, title, qty, unit, vat}]  (unit = Einzelpreis wie vom Portal geliefert), note
 # Es wird nichts angenommen, versendet oder geändert.
 
+import os
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay", "otto": "OTTO"}
+PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay", "otto": "OTTO", "unite": "Unite"}
 
 
 def _f(v, default=0.0) -> float:
@@ -313,7 +314,7 @@ def fetch_otto(cfg: dict, days=None, max_orders: int = 200000) -> list:
 
 # ── Zusammenfassung ──────────────────────────────────────────────────────────
 
-def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay")) -> dict:
+def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay", "otto", "unite")) -> dict:
     """{orders: [...neueste zuerst], errors: {portal: text}, skipped: {portal: grund}}.  days=None: alle Aufträge, ohne Zeitfilter."""
     orders, errors, skipped = [], {}, {}
     for p in portals:
@@ -330,6 +331,20 @@ def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay
                     skipped[p] = "keine Keys eingetragen"
                     continue
                 orders += fetch_kaufland(cfg, days)
+            elif p == "unite":
+                import config as _c
+                from lib import opentrans_in
+                folder = getattr(_c, "UNITE_ORDERS_DIR", "") or os.path.join(_c.BASE_DIR, "orders_unite")
+                if not os.path.isdir(folder):
+                    skipped[p] = f"Ordner {folder} fehlt – Unite-Bestell-Mails (.eml) oder XML dort ablegen"
+                    continue
+                got, probs = opentrans_in.read_folder(folder)
+                if days:
+                    lim = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+                    got = [o for o in got if (o["created"] or "9")[:10] >= lim]
+                orders += got
+                if probs:
+                    errors[p] = "; ".join(probs)[:300]
             elif p == "otto":
                 cfg = connections.get("otto_api", {})
                 if not (cfg.get("client_id") and cfg.get("client_secret")):
