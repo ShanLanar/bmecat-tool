@@ -762,6 +762,7 @@ class OrdersPage:
 
     def _fill(self):
         from lib import conrad_orders as co
+        from lib import orders as od
         self._tree.delete(*self._tree.get_children())
         self._map = {}
         for o in self._shown():                                      # alle Aufträge, ohne Obergrenze
