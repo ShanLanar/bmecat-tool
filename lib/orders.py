@@ -12,7 +12,7 @@ import os
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay", "otto": "OTTO", "unite": "Unite"}
+PORTAL_LABELS = {"conrad": "Conrad", "kaufland": "Kaufland", "ebay": "eBay", "otto": "OTTO", "unite": "Unite", "manomano": "ManoMano"}
 
 
 def _f(v, default=0.0) -> float:
@@ -312,9 +312,74 @@ def fetch_otto(cfg: dict, days=None, max_orders: int = 200000) -> list:
     return out
 
 
+# ── ManoMano ─────────────────────────────────────────────────────────────────
+
+_MANO_STATES = {"PENDING": ("Wartet auf Annahme", "todo"), "WAITING_PAYMENT": ("Zahlung offen", "run"),
+                "ACCEPTED": ("Angenommen – zu versenden", "todo"), "SHIPPED": ("Versendet", "ok"),
+                "DELIVERED": ("Zugestellt", "ok"), "REFUSED": ("Abgelehnt", "bad"), "REFUNDED": ("Erstattet", "bad"),
+                "CANCELLED": ("Storniert", "bad"), "CANCELED": ("Storniert", "bad")}
+
+
+def _mano_money(m) -> float:
+    return _f(m.get("amount")) if isinstance(m, dict) else _f(m)
+
+
+def _mano_addr(a, cust=None) -> dict:
+    a = a if isinstance(a, dict) else {}
+    street = ", ".join(x for x in (_s(a.get("address_line1")), _s(a.get("address_line2")), _s(a.get("address_line3"))) if x)
+    return {"name": " ".join(x for x in (_s(a.get("firstname")), _s(a.get("lastname"))) if x), "company": _s(a.get("company")),
+            "street": street, "zip": _s(a.get("zipcode")), "city": _s(a.get("city")),
+            "country": _s(a.get("country_iso") or a.get("country")), "email": _s(a.get("email")), "phone": _s(a.get("phone"))}
+
+
+def parse_manomano(o: dict) -> dict:
+    """Auftrag aus GET /orders/v1/orders (Felder nach der Postman-Doku manomano.dev)."""
+    st = _s(o.get("status")).upper()
+    label, grp = _MANO_STATES.get(st, (st.capitalize() or "?", "run"))
+    adr = o.get("addresses") or {}
+    ship, bill = _mano_addr(adr.get("shipping")), _mano_addr(adr.get("billing"))
+    buyer = dict(bill if (bill["street"] or bill["city"]) else ship)
+    buyer["email"] = buyer["email"] or ship["email"]
+    lines, cur = [], "EUR"
+    for pr in o.get("products") or []:
+        if not isinstance(pr, dict):
+            continue
+        price = pr.get("product_price") or pr.get("price") or {}
+        cur = _s(price.get("currency")) or cur if isinstance(price, dict) else cur
+        net = pr.get("product_price_excluding_vat") or pr.get("price_excluding_vat")
+        gross = _mano_money(price)
+        vr = pr.get("vat_rate")
+        lines.append({"sku": _s(pr.get("seller_sku")), "ean": "", "title": _s(pr.get("product_title") or pr.get("title")),
+                      "qty": int(_f(pr.get("quantity"), 1)) or 1, "unit": _mano_money(net) if net else gross,
+                      "vat": _f(vr) if vr not in (None, "") else None, "gross": gross})
+    tp = o.get("total_price") or {}
+    return {"portal": "manomano", "id": _s(o.get("order_reference")), "state": st, "state_label": label, "group": grp,
+            "created": _s(o.get("created_at")), "currency": (_s(tp.get("currency")) if isinstance(tp, dict) else "") or cur,
+            "total": _mano_money(tp), "shipping": _mano_money(o.get("shipping_price")),
+            "buyer": buyer, "ship_to": ship, "bill_to": bill, "lines": lines, "note": ""}
+
+
+def fetch_manomano(cfg: dict, days=None, max_orders: int = 200000) -> list:
+    """days=None: alle Aufträge. Ohne eingetragene Vertrags-ID: alle aktiven Verträge des Schlüssels. Nur lesend."""
+    from lib.manomano_api import ManoClient
+    c = ManoClient(cfg, timeout=60, retries=1)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ") if days else None
+    out, seen = [], set()
+    for cid in c.contract_ids():
+        p = {"seller_contract_id": cid}
+        if since:
+            p["created_at_start"] = since
+        for r in c.pages("/orders/v1/orders", p, max_items=max_orders):
+            ref = _s(r.get("order_reference"))
+            if ref and (cid, ref) not in seen:
+                seen.add((cid, ref))
+                out.append(parse_manomano(r))
+    return out
+
+
 # ── Zusammenfassung ──────────────────────────────────────────────────────────
 
-def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay", "otto", "unite")) -> dict:
+def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay", "otto", "unite", "manomano")) -> dict:
     """{orders: [...neueste zuerst], errors: {portal: text}, skipped: {portal: grund}}.  days=None: alle Aufträge, ohne Zeitfilter."""
     orders, errors, skipped = [], {}, {}
     for p in portals:
@@ -345,6 +410,12 @@ def fetch_all(connections: dict, days=None, portals=("conrad", "kaufland", "ebay
                 orders += got
                 if probs:
                     errors[p] = "; ".join(probs)[:300]
+            elif p == "manomano":
+                cfg = connections.get("manomano_api", {})
+                if not cfg.get("api_key"):
+                    skipped[p] = "kein API-Schlüssel eingetragen"
+                    continue
+                orders += fetch_manomano(cfg, days)
             elif p == "otto":
                 cfg = connections.get("otto_api", {})
                 if not (cfg.get("client_id") and cfg.get("client_secret")):

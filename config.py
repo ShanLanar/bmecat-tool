@@ -176,6 +176,15 @@ CONNECTIONS = {
         "scope":         "orders products",
         "allow_write":   "false",     # true erst, wenn Uploads zu OTTO freigegeben sind (sonst nur lesen)
     },
+    # ManoMano (Partners API, REST): Aufträge, später Angebote/Kategorien. Zugang: ManoMano-Toolbox → Einstellungen →
+    # API-Schlüssel (nur bei der Erstellung sichtbar). seller_contract_id leer = alle aktiven Verträge des Schlüssels.
+    "manomano_api": {
+        "host":               "partnersapi.manomano.com",     # Test: partnersapi.sandbox.manomano.com
+        "protocol":           "manomano-api",
+        "api_key":            "",
+        "seller_contract_id": "",
+        "allow_write":        "false",
+    },
     "ebay_sandbox": {
         "host":          "api.sandbox.ebay.com",
         "protocol":      "ebay-api",

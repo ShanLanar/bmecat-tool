@@ -188,6 +188,26 @@ def _test_otto(name: str, cfg: dict) -> TestResult:
         return TestResult(name, False, f"{type(e).__name__}: {e}")
 
 
+def _test_manomano(name: str, cfg: dict) -> TestResult:
+    """ManoMano Partners API: GET /me (Schlüssel gültig? welche Verträge?) – nur lesend."""
+    import time
+    from lib.manomano_api import ManoClient, ManoError
+    if not (cfg.get("api_key") or "").strip():
+        return TestResult(name, False, "nicht konfiguriert (API-Schlüssel leer) – übersprungen")
+    t0 = time.monotonic()
+    try:
+        c = ManoClient(cfg, timeout=30, retries=1)
+        me = c.me()
+        ms = round((time.monotonic() - t0) * 1000)
+        cs = me.get("contracts") or []
+        txt = ", ".join(f"{x.get('seller_contract_id')} ({x.get('platform')}/{x.get('market')}, {x.get('status')})" for x in cs[:6])
+        return TestResult(name, True, f"{c.base}: Schlüssel akzeptiert – Verträge: {txt or 'keine'}", ms)
+    except ManoError as e:
+        return TestResult(name, False, str(e))
+    except Exception as e:
+        return TestResult(name, False, f"{type(e).__name__}: {e}")
+
+
 def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
     """Testet alle Verbindungen aus config.CONNECTIONS sequenziell."""
     from config import CONNECTIONS
@@ -209,6 +229,8 @@ def test_all(progress_cb: Optional[Callable] = None) -> list[TestResult]:
             r = _test_kaufland(name, cfg)
         elif protocol == "otto-api":
             r = _test_otto(name, cfg)
+        elif protocol == "manomano-api":
+            r = _test_manomano(name, cfg)
         else:
             r = _test_ftp(name, cfg)
 

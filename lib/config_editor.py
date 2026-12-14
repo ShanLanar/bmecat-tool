@@ -253,6 +253,12 @@ class ConfigEditor(tk.Toplevel):
         ("storefront",  "Storefront (de)",               False),
     ]
 
+    MANOMANO_FIELDS = [
+        ("host",               "Host (partnersapi.manomano.com | partnersapi.sandbox.manomano.com)", False),
+        ("api_key",            "API-Schlüssel",                       True),
+        ("seller_contract_id", "Vertrags-ID (leer = alle aktiven)",   False),
+    ]
+
     OTTO_FIELDS = [
         ("host",          "Host (api.otto.market | sandbox.api.otto.market)", False),
         ("client_id",     "Client-ID",                  False),
@@ -269,6 +275,8 @@ class ConfigEditor(tk.Toplevel):
             return self.KAUFLAND_FIELDS
         if conn_cfg.get("protocol") == "otto-api":
             return self.OTTO_FIELDS
+        if conn_cfg.get("protocol") == "manomano-api":
+            return self.MANOMANO_FIELDS
         return self.CONN_FIELDS
 
     def _populate(self):
