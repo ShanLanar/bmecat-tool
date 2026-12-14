@@ -875,6 +875,17 @@ class PortaleTab:
         self._otto_map = MappingSuggestPage(mf, self._otto, c, self._otto_owner, portal="otto")
         self._otto._nb.select(mf)
 
+        # ManoMano
+        f = tk.Frame(self._nb, bg=c["BG"])
+        self._nb.add(f, text="  ManoMano  ")
+        self._mano = _PortalPage(
+            f, app, c, "manomano",
+            "ManoMano (Partners API, nur lesend). Verbindung: Konfiguration → manomano_api (API-Schlüssel aus der Toolbox). "
+            "'Spezifikation laden' holt Kategoriebaum und Produktfelder nach channels\\manomano_spec.json. "
+            "Die Listen gelten schon jetzt; Konverter und Anbindung folgen.",
+            actions=[("Spezifikation von ManoMano laden", self._mano_spec),
+                     ("Verbindung testen", self._mano_test)])
+
         # Netto
         f = tk.Frame(self._nb, bg=c["BG"])
         self._nb.add(f, text="  Netto  ")
@@ -949,6 +960,36 @@ class PortaleTab:
                         f"{res['newly_required']} neue Pflichtfelder")
             self._conrad.set_status(msg, self._C["GREEN"])
         self._conrad.run_bg(work, done)
+
+    # ── ManoMano ─────────────────────────────────────────────────────────────
+    def _mano_test(self):
+        import config as _cfg
+        from lib.connection_test import _test_manomano
+
+        def work(log):
+            return _test_manomano("manomano_api", _cfg.CONNECTIONS.get("manomano_api", {}))
+
+        def done(res, err):
+            if err or not res:
+                self._mano.set_status(f"Fehler: {err}", self._C["RED"])
+            else:
+                self._mano.set_status(("✓ " if res.ok else "✗ ") + res.message, self._C["GREEN"] if res.ok else self._C["RED"])
+        self._mano.run_bg(work, done)
+
+    def _mano_spec(self):
+        import config as _cfg
+        from lib.manomano_spec import refresh_spec
+
+        def work(log):
+            return refresh_spec(_cfg.BASE_DIR, _cfg.CONNECTIONS.get("manomano_api", {}), progress_cb=lambda m, **k: log(m, **k))
+
+        def done(res, err):
+            if err:
+                self._mano.set_status(f"Fehler: {err}", self._C["RED"])
+                messagebox.showerror("ManoMano-Spezifikation", err)
+                return
+            self._mano.set_status(f"✓ {res['categories']} Kategorien, {res['attributes']} Produktfelder geladen.", self._C["GREEN"])
+        self._mano.run_bg(work, done)
 
     # ── OTTO ─────────────────────────────────────────────────────────────────
     def _otto_test(self):

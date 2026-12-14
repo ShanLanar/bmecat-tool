@@ -18,6 +18,7 @@ PORTALS = {
     "conrad":   "Conrad",
     "kaufland": "Kaufland",
     "otto":     "OTTO",
+    "manomano": "ManoMano",
     "netto":    "Netto",
 }
 
