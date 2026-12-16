@@ -9,18 +9,18 @@
     <SUPPLIER>
       <SUPPLIER_NAME><![CDATA[ABE-BRANDS]]></SUPPLIER_NAME>
       <SUPPLIER_CODE></SUPPLIER_CODE>
-      <SUPPLIER_AID>VS447</SUPPLIER_AID>
+      <SUPPLIER_AID>PZU977</SUPPLIER_AID>
       <SUPPLIER_ALT_AID><![CDATA[]]></SUPPLIER_ALT_AID>
     </SUPPLIER>
     <CATALOGS>
     </CATALOGS>
     <ARTICLE_DETAILS>
-      <PRODUCT_ID><![CDATA[VS447]]></PRODUCT_ID>
-      <EAN>0653748359659</EAN>
+      <PRODUCT_ID><![CDATA[PZU977]]></PRODUCT_ID>
+      <EAN></EAN>
       <PRODUCT_TYPE>SINGLE</PRODUCT_TYPE>
       <CATEGORY></CATEGORY>
-      <VARIATION_GROUP><![CDATA[VS447]]></VARIATION_GROUP>
-      <DESCRIPTION_SHORT><![CDATA[B4-Versandtasche, HK/Abdeckstreifen, holzfrei weiß 120g, grauer Innendruck 601977]]></DESCRIPTION_SHORT>
+      <VARIATION_GROUP><![CDATA[PZU977]]></VARIATION_GROUP>
+      <DESCRIPTION_SHORT><![CDATA[PZU äußerer Umschlag, 120*235mm, rec. gelb,HK, 80gr,]]></DESCRIPTION_SHORT>
       <DESCRIPTION_LONG><![CDATA[]]></DESCRIPTION_LONG>
       <MANUFACTURER_AID></MANUFACTURER_AID>
       <MANUFACTURER_NAME><![CDATA[]]></MANUFACTURER_NAME>
@@ -33,7 +33,7 @@
     <ARTICLE_FEATURES>
       <FEATURE>
         <FNAME><![CDATA[Format oder SA]]></FNAME>
-        <FVALUE><![CDATA[B4]]></FVALUE>
+        <FVALUE><![CDATA[SA]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>1</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -41,7 +41,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Maße]]></FNAME>
-        <FVALUE><![CDATA[250*353 mm]]></FVALUE>
+        <FVALUE><![CDATA[120*235mm]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>2</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -49,7 +49,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Schnittform]]></FNAME>
-        <FVALUE><![CDATA[Versandtasche]]></FVALUE>
+        <FVALUE><![CDATA[Briefumschlag]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>3</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -57,7 +57,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Verschlußart]]></FNAME>
-        <FVALUE><![CDATA[HK/Abdeckstreifen]]></FVALUE>
+        <FVALUE><![CDATA[Haftklebung und Abdeckstreifen]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>4</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -72,67 +72,59 @@
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Innendruck]]></FNAME>
-        <FVALUE><![CDATA[grau HKS92]]></FVALUE>
+        <FNAME><![CDATA[Papierqualität]]></FNAME>
+        <FVALUE><![CDATA[Recycling]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>6</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Papierqualität]]></FNAME>
-        <FVALUE><![CDATA[holzfrei]]></FVALUE>
+        <FNAME><![CDATA[Papierfarbe]]></FNAME>
+        <FVALUE><![CDATA[gelb]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>7</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Papierfarbe]]></FNAME>
-        <FVALUE><![CDATA[weiß]]></FVALUE>
+        <FNAME><![CDATA[Grammatur]]></FNAME>
+        <FVALUE><![CDATA[080]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>8</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Grammatur]]></FNAME>
-        <FVALUE><![CDATA[120]]></FVALUE>
+        <FNAME><![CDATA[Außendruck]]></FNAME>
+        <FVALUE><![CDATA[neutraler Vordruck schwarz mit Kreuz bei Inland]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>9</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Außendruck]]></FNAME>
-        <FVALUE><![CDATA[schwarz-cyan]]></FVALUE>
+        <FNAME><![CDATA[Druckfarbe]]></FNAME>
+        <FVALUE><![CDATA[schwarz]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>10</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Druckart]]></FNAME>
-        <FVALUE><![CDATA[Offset]]></FVALUE>
+        <FNAME><![CDATA[Gewicht]]></FNAME>
+        <FVALUE><![CDATA[5.64]]></FVALUE>
+        <FUNIT>g</FUNIT>
         <FUSAGE>1</FUSAGE>
         <FORDER>11</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Gewicht]]></FNAME>
-        <FVALUE><![CDATA[26.475]]></FVALUE>
-        <FUNIT>g</FUNIT>
+        <FNAME><![CDATA[Verpackungseinheit]]></FNAME>
+        <FVALUE><![CDATA[1000 Stück je Karton]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>12</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Verpackungseinheit]]></FNAME>
-        <FVALUE><![CDATA[250 Stück je Karton]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>13</FORDER>
         <FSEARCHABLE>0</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -142,7 +134,7 @@
       <CONTENT_UNIT>PCE</CONTENT_UNIT>
       <CONTENT_UNIT_AMOUNT></CONTENT_UNIT_AMOUNT>
       <NO_CU_PER_OU>1</NO_CU_PER_OU>
-      <PRICE_QUANTITY>100</PRICE_QUANTITY>
+      <PRICE_QUANTITY>1000</PRICE_QUANTITY>
       <QUANTITY_MIN>1</QUANTITY_MIN>
       <QUANTITY_INTERVAL>1</QUANTITY_INTERVAL>
       <DEPOSIT></DEPOSIT>
@@ -151,7 +143,7 @@
       <ARTICLE_PRICE price_type="net_customer">
         <VALID_START_DATE></VALID_START_DATE>
         <VALID_END_DATE></VALID_END_DATE>
-        <PRICE_AMOUNT>64.25</PRICE_AMOUNT>
+        <PRICE_AMOUNT>23.10</PRICE_AMOUNT>
         <PRICE_CURRENCY>EUR</PRICE_CURRENCY>
         <TAX>19</TAX>
         <LOWER_BOUND>1</LOWER_BOUND>
@@ -163,8 +155,8 @@
     </ARTICLE_AVAILABILITY_DETAILS>
   </ARTICLE>
   <ARTICLE_TO_CATALOGGROUP_MAP>
-    <ART_ID><![CDATA[VS447]]></ART_ID>
+    <ART_ID><![CDATA[PZU977]]></ART_ID>
     <CATALOG_GROUP_ID>B1</CATALOG_GROUP_ID>
-    <CATALOG_SUB_GROUP_ID>B1104</CATALOG_SUB_GROUP_ID>
+    <CATALOG_SUB_GROUP_ID>B1101</CATALOG_SUB_GROUP_ID>
   </ARTICLE_TO_CATALOGGROUP_MAP>
 </VENDOSYS_CAT>
