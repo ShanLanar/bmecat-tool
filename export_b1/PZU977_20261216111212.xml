@@ -7,23 +7,23 @@
   </HEADER>
   <ARTICLE mode="update">
     <SUPPLIER>
-      <SUPPLIER_NAME><![CDATA[ABE-BRANDS]]></SUPPLIER_NAME>
+      <SUPPLIER_NAME><![CDATA[Kaenguruh]]></SUPPLIER_NAME>
       <SUPPLIER_CODE></SUPPLIER_CODE>
-      <SUPPLIER_AID>PZU116</SUPPLIER_AID>
+      <SUPPLIER_AID>PZU977</SUPPLIER_AID>
       <SUPPLIER_ALT_AID><![CDATA[]]></SUPPLIER_ALT_AID>
     </SUPPLIER>
     <CATALOGS>
     </CATALOGS>
     <ARTICLE_DETAILS>
-      <PRODUCT_ID><![CDATA[PZU116]]></PRODUCT_ID>
+      <PRODUCT_ID><![CDATA[PZU977]]></PRODUCT_ID>
       <EAN></EAN>
       <PRODUCT_TYPE>SINGLE</PRODUCT_TYPE>
       <CATEGORY></CATEGORY>
-      <VARIATION_GROUP><![CDATA[PZU116]]></VARIATION_GROUP>
-      <DESCRIPTION_SHORT><![CDATA[PZU Innerer Umschlag, 110*220mm, rec. gelb,HK, 80gr, Fenster, Rücks. Einsteckt. rechts]]></DESCRIPTION_SHORT>
+      <VARIATION_GROUP><![CDATA[PZU977]]></VARIATION_GROUP>
+      <DESCRIPTION_SHORT><![CDATA[PZU äußerer Umschlag, 120*235mm, rec. gelb,HK, 80gr,]]></DESCRIPTION_SHORT>
       <DESCRIPTION_LONG><![CDATA[]]></DESCRIPTION_LONG>
       <MANUFACTURER_AID></MANUFACTURER_AID>
-      <MANUFACTURER_NAME><![CDATA[]]></MANUFACTURER_NAME>
+      <MANUFACTURER_NAME><![CDATA[Kaenguruh]]></MANUFACTURER_NAME>
       <DELIVERY_TIME></DELIVERY_TIME>
     </ARTICLE_DETAILS>
     <REFERENCE_FEATURES>
@@ -41,7 +41,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Maße]]></FNAME>
-        <FVALUE><![CDATA[110*220mm]]></FVALUE>
+        <FVALUE><![CDATA[120*235mm]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>2</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -49,7 +49,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Schnittform]]></FNAME>
-        <FVALUE><![CDATA[seitliche Punktklebung, Einsteckbreite 78 mm mit Daumenstanzung]]></FVALUE>
+        <FVALUE><![CDATA[Briefumschlag]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>3</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -65,25 +65,9 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Fenster (Y/N)]]></FNAME>
-        <FVALUE><![CDATA[Y]]></FVALUE>
+        <FVALUE><![CDATA[N]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>5</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Material]]></FNAME>
-        <FVALUE><![CDATA[Folie]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>6</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Größe]]></FNAME>
-        <FVALUE><![CDATA[45*90mm]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>7</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -91,7 +75,7 @@
         <FNAME><![CDATA[Papierqualität]]></FNAME>
         <FVALUE><![CDATA[Recycling]]></FVALUE>
         <FUSAGE>1</FUSAGE>
-        <FORDER>8</FORDER>
+        <FORDER>6</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -99,7 +83,7 @@
         <FNAME><![CDATA[Papierfarbe]]></FNAME>
         <FVALUE><![CDATA[gelb]]></FVALUE>
         <FUSAGE>1</FUSAGE>
-        <FORDER>9</FORDER>
+        <FORDER>7</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -107,7 +91,7 @@
         <FNAME><![CDATA[Grammatur]]></FNAME>
         <FVALUE><![CDATA[080]]></FVALUE>
         <FUSAGE>1</FUSAGE>
-        <FORDER>10</FORDER>
+        <FORDER>8</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -115,15 +99,7 @@
         <FNAME><![CDATA[Außendruck]]></FNAME>
         <FVALUE><![CDATA[neutraler Vordruck schwarz mit Kreuz bei Inland]]></FVALUE>
         <FUSAGE>1</FUSAGE>
-        <FORDER>11</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Druckart]]></FNAME>
-        <FVALUE><![CDATA[offset]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>12</FORDER>
+        <FORDER>9</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -131,7 +107,7 @@
         <FNAME><![CDATA[Druckfarbe]]></FNAME>
         <FVALUE><![CDATA[schwarz]]></FVALUE>
         <FUSAGE>1</FUSAGE>
-        <FORDER>13</FORDER>
+        <FORDER>10</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -140,7 +116,7 @@
         <FVALUE><![CDATA[5.64]]></FVALUE>
         <FUNIT>g</FUNIT>
         <FUSAGE>1</FUSAGE>
-        <FORDER>14</FORDER>
+        <FORDER>11</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -148,7 +124,7 @@
         <FNAME><![CDATA[Verpackungseinheit]]></FNAME>
         <FVALUE><![CDATA[1000 Stück je Karton]]></FVALUE>
         <FUSAGE>1</FUSAGE>
-        <FORDER>15</FORDER>
+        <FORDER>12</FORDER>
         <FSEARCHABLE>0</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -167,7 +143,7 @@
       <ARTICLE_PRICE price_type="net_customer">
         <VALID_START_DATE></VALID_START_DATE>
         <VALID_END_DATE></VALID_END_DATE>
-        <PRICE_AMOUNT>24.05</PRICE_AMOUNT>
+        <PRICE_AMOUNT>23.10</PRICE_AMOUNT>
         <PRICE_CURRENCY>EUR</PRICE_CURRENCY>
         <TAX>19</TAX>
         <LOWER_BOUND>1</LOWER_BOUND>
@@ -179,7 +155,7 @@
     </ARTICLE_AVAILABILITY_DETAILS>
   </ARTICLE>
   <ARTICLE_TO_CATALOGGROUP_MAP>
-    <ART_ID><![CDATA[PZU116]]></ART_ID>
+    <ART_ID><![CDATA[PZU977]]></ART_ID>
     <CATALOG_GROUP_ID>B1</CATALOG_GROUP_ID>
     <CATALOG_SUB_GROUP_ID>B1101</CATALOG_SUB_GROUP_ID>
   </ARTICLE_TO_CATALOGGROUP_MAP>
