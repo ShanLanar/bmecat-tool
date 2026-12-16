@@ -122,7 +122,8 @@ def to_article(row: dict, a: argparse.Namespace, prices: dict) -> dict:
            "price_quantity": str(unit or a.price_quantity), "quantity_min": "1", "quantity_interval": "1", "deposit": "",
            "price_type": "nrp", "price_amount": price, "price_currency": "EUR", "tax": a.tax, "lower_bound": 1,
            "valid_start_date": "", "valid_end_date": "", "online": 1 if online else 0, "active": 1, "searchable": 1,
-           "catalog_group_id": a.group, "catalog_sub_group_id": f"{a.group}{row.get('ItmsGrpCod', '')}"}
+           "catalog_group_id": a.catalog or a.group,
+           "catalog_sub_group_id": a.catalog or f"{a.group}{row.get('ItmsGrpCod', '')}"}
     return art
 
 
@@ -138,6 +139,7 @@ def main():
     ap.add_argument("--tax", type=int, default=19)
     ap.add_argument("--price-quantity", type=int, default=1, help="Preis gilt je n Stück, wenn die Preisliste keine Spalte 'Preiseinheit' hat")
     ap.add_argument("--group", default="B1", help="Wurzel der Katalogstruktur; Untergruppe = Wurzel + ItmsGrpCod")
+    ap.add_argument("--catalog", default="", help="feste Katalog-/Kategorie-ID für alle Artikel (Gruppe = Untergruppe)")
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     from lib import db_exporter as dbe

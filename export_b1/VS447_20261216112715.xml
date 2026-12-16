@@ -9,18 +9,18 @@
     <SUPPLIER>
       <SUPPLIER_NAME><![CDATA[Kaenguruh]]></SUPPLIER_NAME>
       <SUPPLIER_CODE></SUPPLIER_CODE>
-      <SUPPLIER_AID>S0492</SUPPLIER_AID>
+      <SUPPLIER_AID>VS447</SUPPLIER_AID>
       <SUPPLIER_ALT_AID><![CDATA[]]></SUPPLIER_ALT_AID>
     </SUPPLIER>
     <CATALOGS>
     </CATALOGS>
     <ARTICLE_DETAILS>
-      <PRODUCT_ID><![CDATA[S0492]]></PRODUCT_ID>
-      <EAN></EAN>
+      <PRODUCT_ID><![CDATA[VS447]]></PRODUCT_ID>
+      <EAN>0653748359659</EAN>
       <PRODUCT_TYPE>SINGLE</PRODUCT_TYPE>
       <CATEGORY></CATEGORY>
-      <VARIATION_GROUP><![CDATA[S0492]]></VARIATION_GROUP>
-      <DESCRIPTION_SHORT><![CDATA[DL-Briefumschlag, SK-Verschluß,Recycl. weiß 80g, DIN-Folienfenster, 6010977]]></DESCRIPTION_SHORT>
+      <VARIATION_GROUP><![CDATA[VS447]]></VARIATION_GROUP>
+      <DESCRIPTION_SHORT><![CDATA[B4-Versandtasche, HK/Abdeckstreifen, holzfrei weiß 120g, grauer Innendruck 601977]]></DESCRIPTION_SHORT>
       <DESCRIPTION_LONG><![CDATA[]]></DESCRIPTION_LONG>
       <MANUFACTURER_AID></MANUFACTURER_AID>
       <MANUFACTURER_NAME><![CDATA[Kaenguruh]]></MANUFACTURER_NAME>
@@ -33,7 +33,7 @@
     <ARTICLE_FEATURES>
       <FEATURE>
         <FNAME><![CDATA[Format oder SA]]></FNAME>
-        <FVALUE><![CDATA[DL]]></FVALUE>
+        <FVALUE><![CDATA[B4]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>1</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -41,7 +41,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Maße]]></FNAME>
-        <FVALUE><![CDATA[110*220 mm]]></FVALUE>
+        <FVALUE><![CDATA[250*353 mm]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>2</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -49,7 +49,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Schnittform]]></FNAME>
-        <FVALUE><![CDATA[SK-Briefumschlag mit Fenster]]></FVALUE>
+        <FVALUE><![CDATA[Versandtasche]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>3</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -57,7 +57,7 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Verschlußart]]></FNAME>
-        <FVALUE><![CDATA[SK-Verschluß]]></FVALUE>
+        <FVALUE><![CDATA[HK/Abdeckstreifen]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>4</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
@@ -65,106 +65,74 @@
       </FEATURE>
       <FEATURE>
         <FNAME><![CDATA[Fenster (Y/N)]]></FNAME>
-        <FVALUE><![CDATA[Y]]></FVALUE>
+        <FVALUE><![CDATA[N]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>5</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Material]]></FNAME>
-        <FVALUE><![CDATA[Folie]]></FVALUE>
+        <FNAME><![CDATA[Innendruck]]></FNAME>
+        <FVALUE><![CDATA[grau HKS92]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>6</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Größe]]></FNAME>
-        <FVALUE><![CDATA[45*90 mm]]></FVALUE>
+        <FNAME><![CDATA[Papierqualität]]></FNAME>
+        <FVALUE><![CDATA[holzfrei]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>7</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Stellung]]></FNAME>
-        <FVALUE><![CDATA[20 mm von links,15 mm von unten]]></FVALUE>
+        <FNAME><![CDATA[Papierfarbe]]></FNAME>
+        <FVALUE><![CDATA[weiß]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>8</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Fensterh.Druck Y/N]]></FNAME>
-        <FVALUE><![CDATA[N]]></FVALUE>
+        <FNAME><![CDATA[Grammatur]]></FNAME>
+        <FVALUE><![CDATA[120]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>9</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Innendruck]]></FNAME>
-        <FVALUE><![CDATA[Pantone 428]]></FVALUE>
+        <FNAME><![CDATA[Außendruck]]></FNAME>
+        <FVALUE><![CDATA[schwarz-cyan]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>10</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Papierqualität]]></FNAME>
-        <FVALUE><![CDATA[Recycling]]></FVALUE>
+        <FNAME><![CDATA[Druckart]]></FNAME>
+        <FVALUE><![CDATA[Offset]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>11</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Papierfarbe]]></FNAME>
-        <FVALUE><![CDATA[weiß ISO 100]]></FVALUE>
+        <FNAME><![CDATA[Gewicht]]></FNAME>
+        <FVALUE><![CDATA[26.475]]></FVALUE>
+        <FUNIT>g</FUNIT>
         <FUSAGE>1</FUSAGE>
         <FORDER>12</FORDER>
         <FSEARCHABLE>1</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
       <FEATURE>
-        <FNAME><![CDATA[Grammatur]]></FNAME>
-        <FVALUE><![CDATA[080]]></FVALUE>
+        <FNAME><![CDATA[Verpackungseinheit]]></FNAME>
+        <FVALUE><![CDATA[250 Stück je Karton]]></FVALUE>
         <FUSAGE>1</FUSAGE>
         <FORDER>13</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Außendruck]]></FNAME>
-        <FVALUE><![CDATA[schwarz-Cyan]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>14</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Druckart]]></FNAME>
-        <FVALUE><![CDATA[flexo]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>15</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Gewicht]]></FNAME>
-        <FVALUE><![CDATA[4.8]]></FVALUE>
-        <FUNIT>g</FUNIT>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>16</FORDER>
-        <FSEARCHABLE>1</FSEARCHABLE>
-        <FSELECTABLE>0</FSELECTABLE>
-      </FEATURE>
-      <FEATURE>
-        <FNAME><![CDATA[Verpackungseinheit]]></FNAME>
-        <FVALUE><![CDATA[1000 Stück je Karton]]></FVALUE>
-        <FUSAGE>1</FUSAGE>
-        <FORDER>17</FORDER>
         <FSEARCHABLE>0</FSEARCHABLE>
         <FSELECTABLE>0</FSELECTABLE>
       </FEATURE>
@@ -174,7 +142,7 @@
       <CONTENT_UNIT>PCE</CONTENT_UNIT>
       <CONTENT_UNIT_AMOUNT></CONTENT_UNIT_AMOUNT>
       <NO_CU_PER_OU>1</NO_CU_PER_OU>
-      <PRICE_QUANTITY>1000</PRICE_QUANTITY>
+      <PRICE_QUANTITY>250</PRICE_QUANTITY>
       <QUANTITY_MIN>1</QUANTITY_MIN>
       <QUANTITY_INTERVAL>1</QUANTITY_INTERVAL>
       <DEPOSIT></DEPOSIT>
@@ -183,7 +151,7 @@
       <ARTICLE_PRICE price_type="net_customer">
         <VALID_START_DATE></VALID_START_DATE>
         <VALID_END_DATE></VALID_END_DATE>
-        <PRICE_AMOUNT>15.15</PRICE_AMOUNT>
+        <PRICE_AMOUNT>64.25</PRICE_AMOUNT>
         <PRICE_CURRENCY>EUR</PRICE_CURRENCY>
         <TAX>19</TAX>
         <LOWER_BOUND>1</LOWER_BOUND>
@@ -195,8 +163,8 @@
     </ARTICLE_AVAILABILITY_DETAILS>
   </ARTICLE>
   <ARTICLE_TO_CATALOGGROUP_MAP>
-    <ART_ID><![CDATA[S0492]]></ART_ID>
-    <CATALOG_GROUP_ID>B1</CATALOG_GROUP_ID>
-    <CATALOG_SUB_GROUP_ID>B1101</CATALOG_SUB_GROUP_ID>
+    <ART_ID><![CDATA[VS447]]></ART_ID>
+    <CATALOG_GROUP_ID>40906</CATALOG_GROUP_ID>
+    <CATALOG_SUB_GROUP_ID>40906</CATALOG_SUB_GROUP_ID>
   </ARTICLE_TO_CATALOGGROUP_MAP>
 </VENDOSYS_CAT>
